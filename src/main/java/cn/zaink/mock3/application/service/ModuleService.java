@@ -15,4 +15,6 @@ public interface ModuleService {
     Boolean update(Long id, ModuleDto module);
 
     IPage<ModuleDto> lists(ModuleQry qry);
+
+    ModuleDto detail(Long id);
 }

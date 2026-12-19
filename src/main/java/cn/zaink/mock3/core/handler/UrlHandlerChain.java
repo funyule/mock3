@@ -28,9 +28,9 @@ public final class UrlHandlerChain {
         }
     }
 
-    public static MockUrl getByUri(String uri) {
+    public static MockUrl getByUri(Long moduleId, String uri) {
         assert HANDLERS.size() >= 1;
         UrlHandler urlHandler = HANDLERS.get(0);
-        return urlHandler.getByUri(uri);
+        return urlHandler.getByUri(moduleId, uri);
     }
 }

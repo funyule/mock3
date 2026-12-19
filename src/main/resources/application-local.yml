@@ -1,0 +1,13 @@
+# Local profile. Datasource and Nacos come from environment variables.
+# Defaults match docker-compose and a local MySQL database named mock3.
+spring:
+  datasource:
+    username: ${MYSQL_USER:mock3}
+    password: ${MYSQL_PASSWORD:mock3}
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:mock3}?rewriteBatchedStatements=true&useUnicode=true&zeroDateTimeBehavior=convertToNull&autoReconnect=true&characterEncoding=utf-8&serverTimezone=GMT%2B8&useSSL=false&allowPublicKeyRetrieval=true
+  cloud:
+    nacos:
+      discovery:
+        enabled: ${NACOS_ENABLED:false}
+        server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+        register-enabled: ${NACOS_ENABLED:false}

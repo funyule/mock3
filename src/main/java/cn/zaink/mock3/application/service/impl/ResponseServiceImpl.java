@@ -68,7 +68,7 @@ public class ResponseServiceImpl implements ResponseService {
                         .build())
                 .collect(Collectors.toList());
         return ResponseDto.builder()
-                .id(r.getId()).description(r.getDescription())
+                .id(r.getId()).urlId(r.getUrlId()).description(r.getDescription())
                 .createBy(r.getCreateBy()).createTime(r.getCreateTime())
                 .name(r.getName()).enable(r.getEnable())
                 .httpMethod(HttpMethod.valueOf(r.getHttpMethod())).remark(r.getRemark())

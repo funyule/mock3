@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Mock 平台</title>
+  <link rel="stylesheet" href="/app.css"/>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">Mock 平台</div>
+      <p class="brand-sub">内部 Mock 服务</p>
+      <button class="nav active" data-view="projects">项目</button>
+    </aside>
+    <main class="main">
+      <header class="top">
+        <div>
+          <h1 id="page-title">项目</h1>
+          <p id="page-desc" class="muted">创建项目后，用项目前缀访问 Mock 地址。</p>
+        </div>
+        <button id="primary-action" class="btn primary">新建项目</button>
+      </header>
+      <section id="banner" class="banner hidden"></section>
+      <section id="view"></section>
+    </main>
+  </div>
+
+  <dialog id="dialog">
+    <form id="dialog-form" method="dialog">
+      <h2 id="dialog-title">编辑</h2>
+      <div id="dialog-fields"></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="dialog-cancel">取消</button>
+        <button type="submit" class="btn primary" id="dialog-save">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>

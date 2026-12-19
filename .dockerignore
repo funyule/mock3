@@ -1,0 +1,6 @@
+.git
+.idea
+docs
+kustomize
+target
+*.md

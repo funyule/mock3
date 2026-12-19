@@ -44,4 +44,22 @@ public class MockModule implements Serializable {
      */
     @TableField("publish_service")
     private Integer publishService;
+
+    /**
+     * 项目 Mock 访问前缀，不含斜杠
+     */
+    @TableField("url_prefix")
+    private String urlPrefix;
+
+    /**
+     * 1 启用，0 停用
+     */
+    @TableField("enabled")
+    private Integer enabled;
+
+    /**
+     * 描述
+     */
+    @TableField("description")
+    private String description;
 }

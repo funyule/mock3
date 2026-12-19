@@ -31,15 +31,29 @@ public class ModuleController {
         return Result.ok(moduleService.lists(qry));
     }
 
+    @ApiOperation("项目详情")
+    @GetMapping("/{id}")
+    public Result<ModuleDto> detail(@PathVariable Long id) {
+        return Result.ok(moduleService.detail(id));
+    }
+
     @ApiOperation("新建")
     @PostMapping
-    public Result<Long> create(@RequestBody ModuleDto module) {
-        return Result.ok(moduleService.create(module));
+    public Result<String> create(@RequestBody ModuleDto module) {
+        return Result.ok(String.valueOf(moduleService.create(module)));
     }
 
     @ApiOperation("修改")
     @PutMapping("/{id}")
     public Result<Boolean> update(@PathVariable Long id, @RequestBody ModuleDto module) {
+        return Result.ok(moduleService.update(id, module));
+    }
+
+    @ApiOperation("启用或停用项目")
+    @PutMapping("/{id}/enabled")
+    public Result<Boolean> enabled(@PathVariable Long id, @RequestBody cn.zaink.mock3.application.dto.EnableDto body) {
+        ModuleDto module = new ModuleDto();
+        module.setEnabled(body.getEnabled());
         return Result.ok(moduleService.update(id, module));
     }
 

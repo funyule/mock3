@@ -10,6 +10,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.web.context.WebServerInitializedEvent;
 import org.springframework.cloud.commons.util.InetUtils;
 import org.springframework.context.ApplicationListener;
@@ -28,22 +29,27 @@ import java.util.Objects;
 @Component
 public class ModulePublishListener implements ApplicationListener<WebServerInitializedEvent> {
 
-    private final NacosUtil nacosUtil;
+    private final ObjectProvider<NacosUtil> nacosUtilProvider;
     private final InetUtils inetUtils;
     private final Environment environment;
     private int port;
 
-    public ModulePublishListener(NacosUtil nacosUtil, InetUtils inetUtils, Environment environment, ObjectMapper objectMapper) {
-        this.nacosUtil = nacosUtil;
+    public ModulePublishListener(ObjectProvider<NacosUtil> nacosUtilProvider, InetUtils inetUtils, Environment environment, ObjectMapper objectMapper) {
+        this.nacosUtilProvider = nacosUtilProvider;
         this.inetUtils = inetUtils;
         this.environment = environment;
     }
 
     @EventListener(ModulePublishEvent.class)
     public void publish2nacos(ModulePublishEvent event) throws NacosException, JsonProcessingException {
+        NacosUtil nacosUtil = nacosUtilProvider.getIfAvailable();
+        if (nacosUtil == null) {
+            log.debug("Nacos is disabled; skip module registration");
+            return;
+        }
         MockModule mockModule = event.getSource();
         String serviceName = mockModule.getServiceName();
-        boolean enabled = mockModule.getPublishService() == 1;
+        boolean enabled = mockModule.getPublishService() != null && mockModule.getPublishService() == 1;
         String group = "DEFAULT";
         if (enabled) {
             Map<String, String> serviceMetaData = MapBuilder.<String, String>create()

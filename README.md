@@ -1,26 +1,40 @@
 # mock3
 
-## 功能
+内部 Mock 服务。当前切片提供项目、接口和静态响应，以及按项目前缀访问的 Mock 入口。
 
-- 支持全部的http协议
-- 支持自定义HTTP_METHOD,HTTP_STATUS
-- 支持所有的HTTP_HEADER
-- 支持创建多个不同的响应，模拟不同的业务场景
-- 提供docker-compose部署，一键快速部署
-- 支持向nacos注册服务，为java后端提供服务的方式mock
+## 本地启动
 
-## 为什么要用mock3
+需要 JDK 8、Maven 和 MySQL。
 
-- 前后分离开发
-  - 只想学习前端，不想费精力去开发后端
-  - 后端定义了接口，还没有提供接口
-  - 只想做后端，但是依赖的服务没有提供或者无法连接
-  - 只想做一个自己想要的后端模块，暂时没有精力开发全部或者不准备开发全部
-- 对接第三方
-  - 第三方尚未开发完
-  - 使用收费的第三方，但是不想去付费购买API
-- 公司内网有数据安全，回家了无法连接到公司内网
-- 部署一款同类的mock服务太难用
+```bash
+# 创建数据库和账号后，用环境变量启动。未设置时默认连接本机 mock3 库。
+export MYSQL_HOST=127.0.0.1
+export MYSQL_PORT=3306
+export MYSQL_DATABASE=mock3
+export MYSQL_USER=mock3
+export MYSQL_PASSWORD=mock3
+export NACOS_ENABLED=false
 
-## 部分截图
+mvn -DskipTests package
+java -jar target/mock3-1.0-SNAPSHOT.jar
+```
 
+管理界面：http://127.0.0.1:8080/
+
+Mock 地址：`/mock/{项目前缀}{接口路径}`。`/fake/{项目前缀}{接口路径}` 仍可用。
+
+表结构见 `src/main/resources/db/schema.sql`。应用启动时会执行其中的 `CREATE TABLE IF NOT EXISTS`。
+
+## Docker Compose
+
+Docker 可用时：
+
+```bash
+docker compose up --build
+```
+
+应用发布在 8080，MySQL 与应用一起启动。Nacos 默认关闭；需要注册时设置 `NACOS_ENABLED=true` 和 `NACOS_ADDR`。
+
+## 本切片尚未包含
+
+Mock.js 引擎与沙箱、请求头/查询/正文匹配与优先级和兜底、正式登录与项目权限、带命中规则和耗时的请求日志、规则编辑预览、HTTP 调试器。

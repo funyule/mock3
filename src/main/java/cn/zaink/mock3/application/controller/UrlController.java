@@ -38,14 +38,27 @@ public class UrlController {
 
     @ApiOperation("新增路径")
     @PostMapping
-    public Result<Long> create(@Valid @RequestBody MockUrlDto mockUrl) {
-        return Result.ok(urlService.create(mockUrl));
+    public Result<String> create(@Valid @RequestBody MockUrlDto mockUrl) {
+        return Result.ok(String.valueOf(urlService.create(mockUrl)));
     }
 
     @ApiOperation("更新")
     @PutMapping("/{id}")
     public Result<Boolean> update(@PathVariable Long id, @RequestBody MockUrlDto mockUrl) {
+        mockUrl.setId(id);
         return Result.ok(urlService.update(mockUrl));
+    }
+
+    @ApiOperation("启用或停用接口")
+    @PutMapping("/{id}/enabled")
+    public Result<Boolean> enabled(@PathVariable Long id, @RequestBody cn.zaink.mock3.application.dto.EnableDto body) {
+        return Result.ok(urlService.setEnabled(id, body.getEnabled()));
+    }
+
+    @ApiOperation("复制接口")
+    @PostMapping("/{id}/copy")
+    public Result<String> copy(@PathVariable Long id) {
+        return Result.ok(String.valueOf(urlService.copy(id)));
     }
 
     @ApiOperation("查看url详情")

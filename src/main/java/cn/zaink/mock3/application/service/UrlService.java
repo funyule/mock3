@@ -17,4 +17,8 @@ public interface UrlService {
     Boolean delete(Long id);
 
     Boolean update(MockUrlDto mockUrl);
+
+    Boolean setEnabled(Long id, Integer enabled);
+
+    Long copy(Long id);
 }

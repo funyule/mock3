@@ -22,9 +22,10 @@ public class DirectUrlHandler extends AbstractUrlHandler {
     }
 
     @Override
-    public MockUrl doGetByUri(String uri) {
+    public MockUrl doGetByUri(Long moduleId, String uri) {
         return mockUrlService.getOne(Wrappers.<MockUrl>lambdaQuery()
-                .eq(MockUrl::getUrl, uri));
+                .eq(MockUrl::getModuleId, moduleId)
+                .eq(MockUrl::getUrl, uri), false);
     }
 
     @Override

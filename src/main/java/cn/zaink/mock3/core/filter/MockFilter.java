@@ -4,8 +4,7 @@ import cn.hutool.core.exceptions.ExceptionUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.extra.servlet.ServletUtil;
 import cn.hutool.http.ContentType;
-import cn.hutool.http.Header;
-import cn.hutool.json.JSONObject;
+import cn.zaink.mock3.application.consts.EnableFlag;
 import cn.zaink.mock3.application.consts.ResponseType;
 import cn.zaink.mock3.application.dto.HttpHeadersDto;
 import cn.zaink.mock3.application.dto.ResponseDto;
@@ -15,10 +14,12 @@ import cn.zaink.mock3.core.handler.MockResponseStrategyFactory;
 import cn.zaink.mock3.core.handler.UrlHandlerChain;
 import cn.zaink.mock3.core.pojo.Result;
 import cn.zaink.mock3.infrastructure.domain.MockLog;
+import cn.zaink.mock3.infrastructure.domain.MockModule;
 import cn.zaink.mock3.infrastructure.domain.MockUrl;
+import cn.zaink.mock3.infrastructure.service.MockModuleService;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.io.IOUtils;
@@ -26,36 +27,43 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
+import org.springframework.stereotype.Component;
 
-import javax.servlet.*;
-import javax.servlet.annotation.WebFilter;
+import javax.servlet.Filter;
+import javax.servlet.FilterChain;
+import javax.servlet.FilterConfig;
+import javax.servlet.ServletException;
+import javax.servlet.ServletRequest;
+import javax.servlet.ServletResponse;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.time.LocalDateTime;
-import java.util.Map;
 
 import static org.apache.commons.lang3.StringUtils.isBlank;
 
 /**
- * @author zaink
- **/
+ * Serves mock responses under /mock/{projectPrefix}/... .
+ * /fake/{projectPrefix}/... remains as a compatible entry.
+ */
 @Slf4j
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@WebFilter(value = "/fake/*", filterName = "MockFilter")
+@Component
 public class MockFilter implements Filter {
 
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
+    private final MockModuleService mockModuleService;
 
-    public MockFilter(ObjectMapper objectMapper, ApplicationEventPublisher eventPublisher) {
+    public MockFilter(ObjectMapper objectMapper, ApplicationEventPublisher eventPublisher, MockModuleService mockModuleService) {
         this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
+        this.mockModuleService = mockModuleService;
     }
 
     @Override
-    public void init(FilterConfig filterConfig) throws ServletException {
+    public void init(FilterConfig filterConfig) {
         log.debug("MockFilter started");
     }
 
@@ -63,18 +71,33 @@ public class MockFilter implements Filter {
     public void doFilter(ServletRequest servletRequest, ServletResponse servletResponse, FilterChain chain) throws IOException, ServletException {
         HttpServletRequest request = (HttpServletRequest) servletRequest;
         HttpServletResponse response = (HttpServletResponse) servletResponse;
+        String requestUri = request.getRequestURI();
+        if (!isMockEntry(requestUri)) {
+            chain.doFilter(servletRequest, servletResponse);
+            return;
+        }
+
         ServletUtil.setHeader(response, HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*");
         response.setCharacterEncoding("UTF-8");
 
-        String requestUriWithPrefix = request.getRequestURI();
-        String requestUri = StrUtil.blankToDefault(StrUtil.removePrefix(requestUriWithPrefix, "/fake"), StrUtil.SLASH);
-        String accept = ServletUtil.getHeader(request, Header.ACCEPT.name(), Charset.defaultCharset());
-        if (log.isTraceEnabled()) {
-            log.trace("requestUri: {}, accept: {}", requestUri, accept);
-        }
         try {
-            MockUrl mockUrl = UrlHandlerChain.getByUri(requestUri);
-            assert null != mockUrl;
+            ProjectPath projectPath = splitProjectPath(requestUri);
+            MockModule module = mockModuleService.getOne(Wrappers.<MockModule>lambdaQuery()
+                    .eq(MockModule::getUrlPrefix, projectPath.prefix), false);
+            if (module == null) {
+                throw new BizException(404, "找不到项目前缀 {}", projectPath.prefix);
+            }
+            if (!EnableFlag.isEnabled(module.getEnabled())) {
+                throw new BizException(403, "项目已停用");
+            }
+
+            MockUrl mockUrl = UrlHandlerChain.getByUri(module.getId(), projectPath.apiPath);
+            if (mockUrl == null) {
+                throw new BizException(404, "找不到路径 {}", projectPath.apiPath);
+            }
+            if (!EnableFlag.isEnabled(mockUrl.getEnabled())) {
+                throw new BizException(403, "接口已停用");
+            }
 
             ResponseType responseType = ResponseType.byCode(mockUrl.getResponseType());
             ResponseDto mockResponse = MockResponseStrategyFactory.get(responseType).doMockResponse(mockUrl, request);
@@ -83,7 +106,6 @@ public class MockFilter implements Filter {
                 contentType = ContentType.JSON.getValue();
             }
             if (CollectionUtils.isNotEmpty(mockResponse.getCustomHeader())) {
-
                 for (HttpHeadersDto customHeader : mockResponse.getCustomHeader()) {
                     response.addHeader(customHeader.getName(), customHeader.getValue());
                 }
@@ -96,31 +118,63 @@ public class MockFilter implements Filter {
                     .requestUrl(request.getRequestURI())
                     .requestMethod(request.getMethod())
                     .requestIp(ServletUtil.getClientIP(request))
+                    .hitUrl(mockUrl.getUrl())
                     .responseStatus(response.getStatus())
                     .responseHeader(objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(mockResponse.getCustomHeader()))
                     .responseBody(objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(mockResponse.getContent()))
                     .build()));
         } catch (BizException e) {
-            String eMessage = e.getMessage();
-            if (log.isTraceEnabled()) {
-                log.trace("{}", eMessage);
-            }
-            String value = objectMapper.writeValueAsString(Result.fail(e.getCode(), eMessage));
-            ServletUtil.write(response, IOUtils.toInputStream(value, Charset.defaultCharset()), ContentType.JSON.getValue());
+            writeError(response, e.getCode(), e.getMessage());
         } catch (RuntimeException e) {
             if (log.isErrorEnabled()) {
                 log.error("系统错误", e);
             }
-            String message = ExceptionUtil.getRootCauseMessage(e);
-            String value = objectMapper.writeValueAsString(Result.fail(message));
-            ServletUtil.write(response, IOUtils.toInputStream(value, Charset.defaultCharset()), ContentType.JSON.getValue());
+            writeError(response, 500, ExceptionUtil.getRootCauseMessage(e));
         }
     }
 
-    @SneakyThrows(Throwable.class)
-    private JSONObject requestDetail(HttpServletRequest request) {
-        Map<String, String> headerMap = ServletUtil.getHeaderMap(request);
-        Map<String, String> paramMap = ServletUtil.getParamMap(request);
-        return new JSONObject().set("headers", headerMap).set("params", paramMap);
+    private boolean isMockEntry(String uri) {
+        return uri.equals("/mock") || uri.startsWith("/mock/") || uri.equals("/fake") || uri.startsWith("/fake/");
+    }
+
+    private ProjectPath splitProjectPath(String requestUri) {
+        String rest;
+        if (requestUri.startsWith("/mock/")) {
+            rest = requestUri.substring("/mock/".length());
+        } else if (requestUri.startsWith("/fake/")) {
+            rest = requestUri.substring("/fake/".length());
+        } else {
+            throw new BizException(404, "Mock 入口需要项目前缀");
+        }
+        if (StrUtil.isBlank(rest)) {
+            throw new BizException(404, "Mock 入口需要项目前缀");
+        }
+        int slash = rest.indexOf('/');
+        String prefix = slash < 0 ? rest : rest.substring(0, slash);
+        String apiPath = slash < 0 ? "/" : rest.substring(slash);
+        if (StrUtil.isBlank(apiPath)) {
+            apiPath = "/";
+        }
+        while (apiPath.endsWith("/") && apiPath.length() > 1) {
+            apiPath = apiPath.substring(0, apiPath.length() - 1);
+        }
+        return new ProjectPath(prefix, apiPath);
+    }
+
+    private void writeError(HttpServletResponse response, int code, String message) throws IOException {
+        int status = code >= 400 && code <= 599 ? code : 500;
+        response.setStatus(status);
+        String value = objectMapper.writeValueAsString(Result.fail(code, message));
+        ServletUtil.write(response, IOUtils.toInputStream(value, Charset.defaultCharset()), ContentType.JSON.getValue());
+    }
+
+    private static final class ProjectPath {
+        private final String prefix;
+        private final String apiPath;
+
+        private ProjectPath(String prefix, String apiPath) {
+            this.prefix = prefix;
+            this.apiPath = apiPath;
+        }
     }
 }
