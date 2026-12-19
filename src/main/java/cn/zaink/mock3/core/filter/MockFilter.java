@@ -123,6 +123,9 @@ public class MockFilter implements Filter {
                 }
             }
             response.setStatus(mockResponse.getHttpStatus().value());
+            if (matchedRule != null) {
+                response.setHeader("X-Mock-Matched-Rule", encodeRuleName(matchedRule));
+            }
             ServletUtil.write(response, mockResponse.getContent(), contentType);
             responseHeader = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(mockResponse.getCustomHeader());
             responseBody = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(mockResponse.getContent());
@@ -160,6 +163,14 @@ public class MockFilter implements Filter {
                     .build()));
         } catch (RuntimeException e) {
             log.warn("写入 Mock 请求日志失败", e);
+        }
+    }
+
+    private String encodeRuleName(String ruleName) {
+        try {
+            return java.net.URLEncoder.encode(ruleName, "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+            return ruleName;
         }
     }
 

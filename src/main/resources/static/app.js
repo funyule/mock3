@@ -240,11 +240,17 @@ function renderApiDetail() {
         '<label class="check"><input id="rule-enable" type="checkbox"' + (!response || Number(response.enable) === 1 ? " checked" : "") + "/> 启用这条规则</label>" +
         '<div class="field"><label>匹配条件</label><div id="condition-list">' + conditionRows(response ? response.matchRules : []) + "</div>" +
           '<button class="btn" id="add-condition" type="button">添加条件</button></div>' +
-        '<div class="field"><label>响应体（静态 JSON 或 Mock.js 模板）</label><textarea id="api-body">' + escapeHtml(content) + "</textarea></div>" +
+        '<div class="field"><label>响应头</label><div id="response-header-list">' + responseHeaderRows(response ? response.customHeader : []) + "</div>" +
+          '<button class="btn" id="add-response-header" type="button">添加响应头</button></div>' +
+        '<div class="field"><label>响应体（静态 JSON 或 Mock.js 模板）</label>' +
+          '<div class="json-editor"><pre id="api-body-highlight"></pre><textarea id="api-body" spellcheck="false">' + escapeHtml(content) + "</textarea></div></div>" +
         '<div class="row-actions">' +
+          '<button class="btn" id="format-body" type="button">格式化</button>' +
+          '<button class="btn" id="validate-rule" type="button">校验规则</button>' +
           '<button class="btn primary" id="save-rule">保存规则</button>' +
-          '<button class="btn" id="preview-response">预览模板</button>' +
+          '<button class="btn" id="preview-response">预览</button>' +
         "</div>" +
+        '<div id="editor-status" class="hint">编辑后会自动预览。</div>' +
         '<div id="preview-result" class="try-box">尚未预览</div>' +
         '<p class="hint">同一方法和路径可以有多条规则。先按优先级匹配条件，全部未命中时返回兜底响应。支持精确、模糊和正则。自定义 JavaScript 会被拒绝。保存后下一次 Mock 请求立即生效。</p>' +
       "</div>" +
@@ -265,6 +271,15 @@ function renderApiDetail() {
   document.getElementById("save-api").onclick = saveApiMeta;
   document.getElementById("save-rule").onclick = saveResponse;
   document.getElementById("preview-response").onclick = previewResponse;
+  document.getElementById("format-body").onclick = formatBody;
+  document.getElementById("validate-rule").onclick = validateRule;
+  document.getElementById("add-response-header").onclick = () => {
+    document.getElementById("response-header-list").insertAdjacentHTML("beforeend", responseHeaderRow({}));
+    bindResponseHeaderRemovers();
+  };
+  bindJsonEditor();
+  bindResponseHeaderRemovers();
+  schedulePreview();
   document.getElementById("call-mock").onclick = callMock;
   document.getElementById("add-rule").onclick = addRule;
   document.getElementById("delete-rule").onclick = deleteRule;
@@ -290,8 +305,150 @@ function bindConditionRemovers() {
   });
 }
 
-async function previewResponse() {
+function responseHeaderRow(header) {
+  return '<div class="header-row">' +
+    '<input class="resp-header-name" placeholder="Header 名" value="' + escapeAttr(header && header.name || "") + '"/>' +
+    '<input class="resp-header-value" placeholder="Header 值" value="' + escapeAttr(header && header.value || "") + '"/>' +
+    '<button type="button" class="btn" data-remove-header>删除</button>' +
+  "</div>";
+}
+
+function responseHeaderRows(headers) {
+  const list = headers && headers.length ? headers : [];
+  return list.map((header) => responseHeaderRow(header)).join("");
+}
+
+function readResponseHeaders() {
+  return Array.prototype.map.call(view.querySelectorAll(".header-row"), (row) => ({
+    name: row.querySelector(".resp-header-name").value.trim(),
+    value: row.querySelector(".resp-header-value").value
+  })).filter((header) => header.name);
+}
+
+function bindResponseHeaderRemovers() {
+  view.querySelectorAll("[data-remove-header]").forEach((btn) => btn.onclick = () => {
+    btn.parentElement.remove();
+  });
+}
+
+function highlightJson(text) {
+  const source = String(text == null ? "" : text);
+  let html = "";
+  const pattern = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+  let last = 0;
+  let match;
+  while ((match = pattern.exec(source))) {
+    html += escapeHtml(source.slice(last, match.index));
+    if (match[1] && match[2]) {
+      html += '<span class="tok-key">' + escapeHtml(match[1]) + "</span>" + escapeHtml(match[2]);
+    } else if (match[1]) {
+      const inner = match[1];
+      const cls = inner.indexOf("@") >= 0 ? "tok-placeholder" : "tok-string";
+      html += '<span class="' + cls + '">' + escapeHtml(inner) + "</span>";
+    } else if (match[3]) {
+      html += '<span class="tok-literal">' + escapeHtml(match[3]) + "</span>";
+    } else {
+      html += '<span class="tok-number">' + escapeHtml(match[0]) + "</span>";
+    }
+    last = match.index + match[0].length;
+  }
+  html += escapeHtml(source.slice(last));
+  return html || " ";
+}
+
+function syncHighlight() {
+  const input = document.getElementById("api-body");
+  const highlight = document.getElementById("api-body-highlight");
+  if (!input || !highlight) return;
+  highlight.innerHTML = highlightJson(input.value) + "\n";
+  highlight.scrollTop = input.scrollTop;
+  highlight.scrollLeft = input.scrollLeft;
+}
+
+function bindJsonEditor() {
+  const input = document.getElementById("api-body");
+  if (!input) return;
+  syncHighlight();
+  input.oninput = () => {
+    syncHighlight();
+    schedulePreview();
+  };
+  input.onscroll = () => syncHighlight();
+}
+
+let previewTimer = null;
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(() => previewResponse(true), 400);
+}
+
+function formatBody() {
+  const input = document.getElementById("api-body");
+  const status = document.getElementById("editor-status");
+  try {
+    input.value = JSON.stringify(JSON.parse(input.value), null, 2);
+    syncHighlight();
+    status.textContent = "已格式化。";
+    schedulePreview();
+  } catch (e) {
+    status.textContent = "无法格式化：响应体不是合法 JSON。";
+    showBanner("无法格式化：响应体不是合法 JSON。", false);
+  }
+}
+
+function localRuleError() {
+  const status = Number(document.getElementById("api-status").value);
+  if (!status || status < 100 || status > 599) return "状态码必须在 100 到 599 之间";
+  const body = document.getElementById("api-body").value;
+  try {
+    JSON.parse(body);
+  } catch (e) {
+    if (/\bfunction\b|=>|\beval\s*\(/i.test(body)) {
+      return "不支持自定义 JavaScript，请使用 Mock.js 模板";
+    }
+    return "响应体必须是 JSON 或 Mock.js JSON 模板";
+  }
+  const headers = Array.prototype.map.call(view.querySelectorAll(".header-row"), (row) => row.querySelector(".resp-header-name").value.trim());
+  if (headers.some((name, index) => !name && view.querySelectorAll(".resp-header-value")[index].value)) {
+    return "响应头名称不能为空";
+  }
+  return "";
+}
+
+async function validateRule() {
+  const status = document.getElementById("editor-status");
+  const local = localRuleError();
+  if (local) {
+    status.textContent = local;
+    showBanner(local, false);
+    return false;
+  }
+  try {
+    await api("/system/response/preview", {
+      method: "POST",
+      body: JSON.stringify({ content: document.getElementById("api-body").value })
+    });
+    status.textContent = "规则校验通过。";
+    showBanner("规则校验通过", true);
+    return true;
+  } catch (e) {
+    status.textContent = e.message;
+    showBanner(e.message, false);
+    return false;
+  }
+}
+
+async function previewResponse(silent) {
   const box = document.getElementById("preview-result");
+  const status = document.getElementById("editor-status");
+  if (!box) return;
+  const local = localRuleError();
+  if (local) {
+    box.textContent = local;
+    if (status) status.textContent = local;
+    if (!silent) showBanner(local, false);
+    return;
+  }
   box.textContent = "预览中...";
   try {
     const result = await api("/system/response/preview", {
@@ -304,8 +461,11 @@ async function previewResponse() {
     } catch (e) {
       box.textContent = generated;
     }
+    if (status) status.textContent = "预览已更新。静态 JSON 保持原样，Mock.js 模板会生成一组结果。";
   } catch (e) {
     box.textContent = e.message;
+    if (status) status.textContent = e.message;
+    if (!silent) showBanner(e.message, false);
   }
 }
 
@@ -342,11 +502,14 @@ function rulePayload() {
     priority: Number(document.getElementById("rule-priority").value || 0),
     fallback: document.getElementById("rule-fallback").checked ? 1 : 0,
     matchRules: readConditions(),
+    customHeader: readResponseHeaders(),
     description: document.getElementById("api-desc").value
   };
 }
 
 async function saveResponse() {
+  const ok = await validateRule();
+  if (!ok) return;
   const payload = rulePayload();
   const existing = currentResponse();
   try {
@@ -628,11 +791,91 @@ document.querySelectorAll(".nav").forEach((btn) => {
     showBanner("", true);
     if (btn.dataset.view === "logs") {
       loadLogs().catch((e) => showBanner(e.message, false));
+    } else if (btn.dataset.view === "debugger") {
+      renderDebugger();
     } else {
       loadProjects().catch((e) => showBanner(e.message, false));
     }
   };
 });
+
+function renderDebugger() {
+  state.project = null;
+  state.api = null;
+  document.getElementById("page-title").textContent = "HTTP 调试";
+  document.getElementById("page-desc").textContent = "向 Mock 地址发送请求，查看状态码、响应头、响应体和命中规则。";
+  primaryAction.textContent = "发送";
+  primaryAction.onclick = sendDebugRequest;
+  view.innerHTML = '<div class="panel">' +
+    '<div class="card stack" style="padding:16px">' +
+      '<div class="debug-grid">' +
+        '<div class="field"><label>方法</label><select id="debug-method"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select></div>' +
+        '<div class="field"><label>URL</label><input id="debug-url" value="/mock/orders/ui-match-2"/></div>' +
+      "</div>" +
+      '<div class="field"><label>Query，例如 type=browser2</label><input id="debug-query"/></div>' +
+      '<div class="field"><label>请求头</label><div id="debug-header-list">' + debugHeaderRow() + "</div>" +
+        '<button class="btn" id="add-debug-header" type="button">添加请求头</button></div>' +
+      '<div class="field"><label>请求体</label><textarea id="debug-body"></textarea></div>' +
+      '<button class="btn primary" id="debug-send">发送请求</button>' +
+    "</div>" +
+    '<div class="card stack" style="padding:16px">' +
+      "<h3 style=\"margin:0\">响应</h3>" +
+      '<div id="debug-status" class="hint">尚未发送</div>' +
+      '<div id="debug-rule" class="hint">命中规则：—</div>' +
+      '<div class="field"><label>响应头</label><pre id="debug-headers" class="try-box">尚未发送</pre></div>' +
+      '<div class="field"><label>响应体</label><pre id="debug-body-result" class="try-box">尚未发送</pre></div>' +
+    "</div>" +
+  "</div>";
+  document.getElementById("debug-send").onclick = sendDebugRequest;
+  document.getElementById("add-debug-header").onclick = () => {
+    document.getElementById("debug-header-list").insertAdjacentHTML("beforeend", debugHeaderRow());
+  };
+}
+
+function debugHeaderRow() {
+  return '<div class="header-row debug-header-row">' +
+    '<input class="debug-header-name" placeholder="Header 名"/>' +
+    '<input class="debug-header-value" placeholder="Header 值"/>' +
+    '<span></span>' +
+  "</div>";
+}
+
+async function sendDebugRequest() {
+  const method = document.getElementById("debug-method").value;
+  let url = document.getElementById("debug-url").value.trim();
+  const query = document.getElementById("debug-query").value.trim().replace(/^\?/, "");
+  if (query) url += (url.indexOf("?") >= 0 ? "&" : "?") + query;
+  const headers = {};
+  document.querySelectorAll(".debug-header-row").forEach((row) => {
+    const name = row.querySelector(".debug-header-name").value.trim();
+    if (name) headers[name] = row.querySelector(".debug-header-value").value;
+  });
+  const body = document.getElementById("debug-body").value;
+  const options = { method: method, headers: headers };
+  if (body && method !== "GET" && method !== "HEAD") {
+    if (!headers["Content-Type"]) headers["Content-Type"] = "application/json";
+    options.body = body;
+  }
+  document.getElementById("debug-status").textContent = "请求中...";
+  try {
+    const response = await fetch(url, options);
+    const text = await response.text();
+    const headerLines = [];
+    response.headers.forEach((value, name) => headerLines.push(name + ": " + value));
+    let matched = response.headers.get("X-Mock-Matched-Rule");
+    if (matched) {
+      try { matched = decodeURIComponent(matched); } catch (e) { /* keep raw */ }
+    }
+    let formatted = text;
+    try { formatted = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { formatted = text; }
+    document.getElementById("debug-status").textContent = "状态码 " + response.status;
+    document.getElementById("debug-rule").textContent = "命中规则：" + (matched || "—");
+    document.getElementById("debug-headers").textContent = headerLines.join("\n") || "无响应头";
+    document.getElementById("debug-body-result").textContent = formatted;
+  } catch (e) {
+    document.getElementById("debug-status").textContent = e.message;
+  }
+}
 
 document.getElementById("dialog-cancel").onclick = () => dialog.close();
 loadProjects().catch((e) => showBanner(e.message, false));

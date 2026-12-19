@@ -112,6 +112,7 @@ public class ResponseServiceImpl implements ResponseService {
         if (req.getMatchRules() != null) {
             requestMatcher.validate(req.getMatchRules());
         }
+        validateStatus(req.getHttpStatus());
         boolean updated = mockResponseService.update(Wrappers.<MockResponse>lambdaUpdate()
                 .set(null != req.getEnable(), MockResponse::getEnable, req.getEnable())
                 .set(isNotBlank(req.getDescription()), MockResponse::getDescription, req.getDescription())
@@ -146,6 +147,7 @@ public class ResponseServiceImpl implements ResponseService {
     public Long create(ResponseDto req) {
         mockJsRenderer.validate(req.getContent());
         requestMatcher.validate(req.getMatchRules());
+        validateStatus(req.getHttpStatus());
         MockResponse mockResponse = MockResponse.builder()
                 .id(IdWorker.getId()).name(req.getName())
                 .content(req.getContent())
@@ -164,6 +166,16 @@ public class ResponseServiceImpl implements ResponseService {
         Long responseId = mockResponse.getId();
         eventPublisher.publishEvent(new UrlResponseEvent.Create(mockResponse, req));
         return responseId;
+    }
+
+    private void validateStatus(HttpStatus status) {
+        if (status == null) {
+            return;
+        }
+        int code = status.value();
+        if (code < 100 || code > 599) {
+            throw new BizException(400, "状态码必须在 100 到 599 之间");
+        }
     }
 
     private String writeRules(List<MatchConditionDto> rules) {
