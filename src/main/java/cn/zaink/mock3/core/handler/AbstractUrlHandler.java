@@ -13,16 +13,16 @@ public abstract class AbstractUrlHandler implements UrlHandler, Ordered {
     protected AbstractUrlHandler next;
 
     @Override
-    public MockUrl getByUri(String uri) {
-        MockUrl mockUrl = this.doGetByUri(uri);
+    public MockUrl getByUri(Long moduleId, String uri) {
+        MockUrl mockUrl = this.doGetByUri(moduleId, uri);
         if (null != mockUrl) {
             return mockUrl;
         }
         if (null != next) {
-            return next.getByUri(uri);
+            return next.getByUri(moduleId, uri);
         }
         return null;
     }
 
-    public abstract MockUrl doGetByUri(String uri);
+    public abstract MockUrl doGetByUri(Long moduleId, String uri);
 }

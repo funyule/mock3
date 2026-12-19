@@ -55,6 +55,12 @@ public class MockUrl extends BasePojo {
     private Integer responseType;
 
     /**
+     * 1 启用，0 停用
+     */
+    @TableField(value = "enabled")
+    private Integer enabled;
+
+    /**
      *
      */
     @TableField(value = "remark")

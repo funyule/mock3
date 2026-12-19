@@ -60,6 +60,8 @@ public class LogDto {
         private String requestUrl;
         private String requestIp;
         private String requestMethod;
+        private String matchedRule;
+        private Integer durationMs;
 
         private Integer responseStatus;
         private String responseHeader;

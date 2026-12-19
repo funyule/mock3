@@ -7,5 +7,5 @@ import cn.zaink.mock3.infrastructure.domain.MockUrl;
  **/
 public interface UrlHandler {
 
-    MockUrl getByUri(String uri);
+    MockUrl getByUri(Long moduleId, String uri);
 }

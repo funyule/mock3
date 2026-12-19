@@ -49,14 +49,7 @@ public class UrlResponseEventListener {
     public void onEvent(UrlResponseEvent.Update event) {
         ResponseDto sourceRequest = event.getSourceRequest();
         MockResponse mockResponse = event.getSource();
-        if (1 == sourceRequest.getEnable()) {
-            // 同一中HttpMethod类型的response只允许有一个enable存在
-            mockResponseService.update(Wrappers.<MockResponse>lambdaUpdate()
-                    .eq(MockResponse::getUrlId, sourceRequest.getUrlId())
-                    .eq(MockResponse::getHttpMethod, mockResponse.getHttpMethod())
-                    .ne(MockResponse::getId, mockResponse.getId())
-                    .set(MockResponse::getEnable, false));
-        }
+        // Multiple enabled rules may share a method and path. Matching uses priority and fallback.
         eventPublisher.publishEvent(new UrlResponseEvent.Delete(mockResponse));
         List<HttpHeadersDto> customHeaders = sourceRequest.getCustomHeader();
         if (CollectionUtils.isNotEmpty(customHeaders)) {

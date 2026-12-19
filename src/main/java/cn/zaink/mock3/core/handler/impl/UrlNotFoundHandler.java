@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class UrlNotFoundHandler extends AbstractUrlHandler {
     @Override
-    public MockUrl doGetByUri(String uri) {
+    public MockUrl doGetByUri(Long moduleId, String uri) {
         throw new BizException(404, "找不到路径 {}", uri);
     }
 

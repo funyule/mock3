@@ -61,6 +61,24 @@ public class MockResponse extends BasePojo {
     private String httpMethod;
 
     /**
+     * 数值越大越先匹配
+     */
+    @TableField(value = "priority")
+    private Integer priority;
+
+    /**
+     * 1 表示未命中其他规则时的兜底响应
+     */
+    @TableField(value = "fallback")
+    private Integer fallback;
+
+    /**
+     * JSON 数组：query/header/body 匹配条件
+     */
+    @TableField(value = "match_rules")
+    private String matchRules;
+
+    /**
      *
      */
     @TableField(value = "remark")

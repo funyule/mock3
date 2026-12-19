@@ -16,7 +16,6 @@ public class HttpStatusJsonSerializer extends JsonSerializer<HttpStatus> {
     public void serialize(HttpStatus value, JsonGenerator gen, SerializerProvider serializers) throws IOException {
         if (null != value) {
             gen.writeNumber(value.value());
-            gen.writeStringField("httpStatusReasonPhrase", value.getReasonPhrase());
         }
     }
 }

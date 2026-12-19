@@ -55,6 +55,14 @@ public class ResponseDto extends BasePojo {
     @ApiModelProperty(value = "http方法", required = true)
     private HttpMethod httpMethod;
 
+    @ApiModelProperty("优先级，数值越大越先匹配")
+    private Integer priority;
+
+    @ApiModelProperty("1 表示兜底响应")
+    private Integer fallback;
+
+    private List<MatchConditionDto> matchRules;
+
     private String remark;
 
 }

@@ -32,9 +32,14 @@ import java.util.stream.Collectors;
 public class ResponseController {
 
     private final ResponseService responseService;
+    private final cn.zaink.mock3.core.mockjs.MockJsRenderer mockJsRenderer;
+    private final cn.zaink.mock3.application.auth.ProjectAccess projectAccess;
 
-    public ResponseController(ResponseService responseService) {
+    public ResponseController(ResponseService responseService, cn.zaink.mock3.core.mockjs.MockJsRenderer mockJsRenderer,
+                              cn.zaink.mock3.application.auth.ProjectAccess projectAccess) {
         this.responseService = responseService;
+        this.mockJsRenderer = mockJsRenderer;
+        this.projectAccess = projectAccess;
     }
 
     private static String getFieldValue(Field f) {
@@ -49,12 +54,22 @@ public class ResponseController {
     @ApiOperation("列表")
     @GetMapping
     public Result<IPage<ResponseDto>> list(@Valid ResponseQry req) {
+        projectAccess.requireViewUrl(req.getUrlId());
         return Result.ok(responseService.find(req));
+    }
+
+    @ApiOperation("预览 Mock.js 模板")
+    @PostMapping("/preview")
+    public Result<cn.zaink.mock3.application.dto.MockPreviewDto> preview(@RequestBody cn.zaink.mock3.application.dto.MockPreviewDto req) {
+        cn.zaink.mock3.application.dto.MockPreviewDto result = new cn.zaink.mock3.application.dto.MockPreviewDto();
+        result.setContent(mockJsRenderer.render(req == null ? null : req.getContent()));
+        return Result.ok(result);
     }
 
     @ApiOperation("新增")
     @PostMapping
     public Result<String> create(@Valid @RequestBody ResponseDto req) {
+        projectAccess.requireEditUrl(req.getUrlId());
         return Result.ok(String.valueOf(responseService.create(req)));
     }
 
@@ -62,18 +77,30 @@ public class ResponseController {
     @PutMapping("/{id}")
     public Result<Boolean> update(@PathVariable Long id, @RequestBody ResponseDto req) {
         req.setId(id);
+        cn.zaink.mock3.application.dto.ResponseDto existing = responseService.detail(id);
+        if (existing != null) {
+            projectAccess.requireEditUrl(existing.getUrlId());
+        }
         return Result.ok(responseService.update(req));
     }
 
     @ApiOperation("查看详情")
     @GetMapping("/{id}")
     public Result<ResponseDto> detail(@ApiParam(value = "id", required = true) @PathVariable("id") Long id) {
-        return Result.ok(responseService.detail(id));
+        ResponseDto detail = responseService.detail(id);
+        if (detail != null) {
+            projectAccess.requireViewUrl(detail.getUrlId());
+        }
+        return Result.ok(detail);
     }
 
     @ApiOperation("删除")
     @DeleteMapping("/{id}")
     public Result<Boolean> delete(@ApiParam(value = "id", required = true) @PathVariable("id") Long id) {
+        ResponseDto detail = responseService.detail(id);
+        if (detail != null) {
+            projectAccess.requireEditUrl(detail.getUrlId());
+        }
         return Result.ok(responseService.delete(id));
     }
 
