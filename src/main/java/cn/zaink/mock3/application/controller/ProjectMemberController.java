@@ -1,5 +1,6 @@
 package cn.zaink.mock3.application.controller;
 
+import cn.zaink.mock3.application.auth.AuthService;
 import cn.zaink.mock3.application.auth.ProjectAccess;
 import cn.zaink.mock3.application.dto.ProjectMemberDto;
 import cn.zaink.mock3.application.dto.UserAccountDto;
@@ -45,6 +46,37 @@ public class ProjectMemberController {
                         .build())
                 .collect(Collectors.toList());
         return Result.ok(users);
+    }
+
+    @PostMapping("/users")
+    public Result<UserAccountDto> createUser(@RequestBody UserAccountDto body) {
+        projectAccess.requireAdmin();
+        if (body == null || isBlank(body.getUsername()) || isBlank(body.getPassword())) {
+            throw new BizException(400, "用户名和密码不能为空");
+        }
+        String username = body.getUsername().trim();
+        if (username.length() > 64) {
+            throw new BizException(400, "用户名不能超过 64 个字符");
+        }
+        MockUser existing = userMapper.selectOne(Wrappers.<MockUser>lambdaQuery().eq(MockUser::getUsername, username));
+        if (existing != null) {
+            throw new BizException(400, "用户名已存在");
+        }
+        MockUser user = MockUser.builder()
+                .id(IdWorker.getId())
+                .username(username)
+                .passwordHash(AuthService.hash(username, body.getPassword()))
+                .displayName(isBlank(body.getDisplayName()) ? username : body.getDisplayName().trim())
+                .role(ProjectAccess.USER)
+                .enabled(1)
+                .build();
+        userMapper.insert(user);
+        return Result.ok(UserAccountDto.builder()
+                .id(user.getId())
+                .username(user.getUsername())
+                .displayName(user.getDisplayName())
+                .role(user.getRole())
+                .build());
     }
 
     @GetMapping("/modules/{id}/members")

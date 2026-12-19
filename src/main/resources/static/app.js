@@ -48,6 +48,7 @@ function showApp() {
   const user = state.user || {};
   const role = user.roleId === "admin" ? "管理员" : "普通用户";
   document.getElementById("current-user").textContent = (user.username || "") + " · " + role;
+  document.getElementById("nav-users").classList.toggle("hidden", user.roleId !== "admin");
 }
 
 async function api(path, options) {
@@ -905,6 +906,8 @@ document.querySelectorAll(".nav").forEach((btn) => {
       loadLogs().catch((e) => showBanner(e.message, false));
     } else if (btn.dataset.view === "debugger") {
       renderDebugger();
+    } else if (btn.dataset.view === "users") {
+      loadUsers().catch((e) => showBanner(e.message, false));
     } else {
       loadProjects().catch((e) => showBanner(e.message, false));
     }
@@ -981,6 +984,48 @@ async function sendDebugRequest() {
   } catch (e) {
     document.getElementById("debug-status").textContent = e.message;
   }
+}
+
+async function loadUsers() {
+  if (!isAdmin()) {
+    showBanner("只有管理员可以管理用户", false);
+    return;
+  }
+  state.project = null;
+  state.api = null;
+  document.getElementById("page-title").textContent = "用户";
+  document.getElementById("page-desc").textContent = "管理员可以查看用户，并创建普通用户。新建用户默认看不到任何项目。";
+  primaryAction.textContent = "刷新";
+  primaryAction.classList.remove("hidden");
+  primaryAction.onclick = () => loadUsers().catch((e) => showBanner(e.message, false));
+  const users = await api("/system/users");
+  const rows = (users || []).map((user) => {
+    const role = user.role === "admin" ? "管理员" : "普通用户";
+    return "<tr><td>" + escapeHtml(user.username || "") + "</td><td>" + escapeHtml(user.displayName || "") + "</td><td>" + role + "</td></tr>";
+  }).join("");
+  view.innerHTML = '<div class="card"><table><thead><tr><th>用户名</th><th>显示名</th><th>角色</th></tr></thead><tbody>' +
+    (rows || '<tr><td colspan="3" class="muted">还没有用户。</td></tr>') +
+    "</tbody></table></div>" +
+    '<div class="card stack" style="padding:16px;margin-top:16px">' +
+      "<h3 style=\"margin:0\">新建普通用户</h3>" +
+      '<div class="field"><label>用户名</label><input id="new-username" autocomplete="off"/></div>' +
+      '<div class="field"><label>密码</label><input id="new-password" type="password" autocomplete="new-password"/></div>' +
+      '<button class="btn primary" id="create-user" type="button">创建用户</button>' +
+    "</div>";
+  document.getElementById("create-user").onclick = async () => {
+    const username = document.getElementById("new-username").value.trim();
+    const password = document.getElementById("new-password").value;
+    try {
+      await api("/system/users", {
+        method: "POST",
+        body: JSON.stringify({ username: username, password: password })
+      });
+      showBanner("普通用户已创建", true);
+      await loadUsers();
+    } catch (e) {
+      showBanner(e.message, false);
+    }
+  };
 }
 
 async function loadMembers() {

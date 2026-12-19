@@ -1,5 +1,6 @@
 package cn.zaink.mock3.application.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import lombok.AllArgsConstructor;
@@ -17,4 +18,6 @@ public class UserAccountDto {
     private String username;
     private String displayName;
     private String role;
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    private String password;
 }
