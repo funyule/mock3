@@ -25,19 +25,21 @@ public class SchemaUpgrade implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        addColumn("priority", "INT NOT NULL DEFAULT 0");
-        addColumn("fallback", "INT NOT NULL DEFAULT 0");
-        addColumn("match_rules", "TEXT");
+        addColumn("mock_response", "priority", "INT NOT NULL DEFAULT 0");
+        addColumn("mock_response", "fallback", "INT NOT NULL DEFAULT 0");
+        addColumn("mock_response", "match_rules", "TEXT");
+        addColumn("mock_log", "matched_rule", "VARCHAR(128) DEFAULT NULL");
+        addColumn("mock_log", "duration_ms", "INT DEFAULT NULL");
         refreshPathRegex();
     }
 
-    private void addColumn(String column, String definition) {
+    private void addColumn(String table, String column, String definition) {
         Integer count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mock_response' AND COLUMN_NAME = ?",
-                Integer.class, column);
+                "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+                Integer.class, table, column);
         if (count != null && count == 0) {
-            jdbcTemplate.execute("ALTER TABLE mock_response ADD COLUMN " + column + " " + definition);
-            log.info("Added mock_response.{}", column);
+            jdbcTemplate.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+            log.info("Added {}.{}", table, column);
         }
     }
 

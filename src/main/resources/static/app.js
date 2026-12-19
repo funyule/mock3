@@ -592,5 +592,47 @@ function escapeAttr(value) {
   return escapeHtml(value).replace(/"/g, "&quot;");
 }
 
+async function loadLogs() {
+  state.project = null;
+  state.api = null;
+  document.getElementById("page-title").textContent = "请求记录";
+  document.getElementById("page-desc").textContent = "最近进入 Mock 处理的请求，包括未命中和已停用的接口。";
+  primaryAction.textContent = "刷新";
+  primaryAction.onclick = () => loadLogs().catch((e) => showBanner(e.message, false));
+  const page = await api("/system/url/log?current=1&size=50");
+  const records = (page && page.records) || [];
+  if (!records.length) {
+    view.innerHTML = '<div class="card"><p style="padding:18px" class="muted">还没有请求记录。</p></div>';
+    return;
+  }
+  const rows = records.map((item) => {
+    const rule = item.matchedRule ? escapeHtml(item.matchedRule) : "—";
+    const duration = item.durationMs == null ? "—" : escapeHtml(item.durationMs) + " ms";
+    const note = item.remark ? '<div class="hint">' + escapeHtml(item.remark) + "</div>" : "";
+    return "<tr>" +
+      "<td>" + escapeHtml(item.createTime || "") + "</td>" +
+      "<td><code>" + escapeHtml(item.requestUrl || "") + "</code>" + note + "</td>" +
+      "<td>" + escapeHtml(item.requestMethod || "") + "</td>" +
+      "<td>" + rule + "</td>" +
+      "<td>" + escapeHtml(item.responseStatus == null ? "" : item.responseStatus) + "</td>" +
+      "<td>" + duration + "</td>" +
+    "</tr>";
+  }).join("");
+  view.innerHTML = '<div class="card"><table><thead><tr><th>时间</th><th>路径</th><th>方法</th><th>命中规则</th><th>状态码</th><th>耗时</th></tr></thead><tbody>' +
+    rows + "</tbody></table></div>";
+}
+
+document.querySelectorAll(".nav").forEach((btn) => {
+  btn.onclick = () => {
+    document.querySelectorAll(".nav").forEach((item) => item.classList.toggle("active", item === btn));
+    showBanner("", true);
+    if (btn.dataset.view === "logs") {
+      loadLogs().catch((e) => showBanner(e.message, false));
+    } else {
+      loadProjects().catch((e) => showBanner(e.message, false));
+    }
+  };
+});
+
 document.getElementById("dialog-cancel").onclick = () => dialog.close();
 loadProjects().catch((e) => showBanner(e.message, false));

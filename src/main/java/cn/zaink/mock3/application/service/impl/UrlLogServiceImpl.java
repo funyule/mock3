@@ -31,7 +31,8 @@ public class UrlLogServiceImpl implements UrlLogService {
                         .id(l.getId())
                         .requestMethod(l.getRequestMethod()).requestUrl(l.getRequestUrl())
                         .requestIp(l.getRequestIp())
-
+                        .matchedRule(l.getMatchedRule())
+                        .durationMs(l.getDurationMs())
                         .responseStatus(l.getResponseStatus())
                         .responseHeader(l.getResponseHeader())
                         .responseBody(l.getResponseBody())

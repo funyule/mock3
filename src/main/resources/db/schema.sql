@@ -90,6 +90,8 @@ CREATE TABLE IF NOT EXISTS mock_log (
     request_ip      VARCHAR(64)            DEFAULT NULL,
     request_method  VARCHAR(16)            DEFAULT NULL,
     hit_url         VARCHAR(512)           DEFAULT NULL,
+    matched_rule    VARCHAR(128)           DEFAULT NULL,
+    duration_ms     INT                    DEFAULT NULL,
     response_status INT                    DEFAULT NULL,
     response_header TEXT,
     response_body   MEDIUMTEXT,

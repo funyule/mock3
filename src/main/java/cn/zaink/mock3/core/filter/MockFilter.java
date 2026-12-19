@@ -80,6 +80,12 @@ public class MockFilter implements Filter {
         ServletUtil.setHeader(response, HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*");
         response.setCharacterEncoding("UTF-8");
 
+        long started = System.nanoTime();
+        String matchedRule = null;
+        String hitUrl = null;
+        String remark = null;
+        String responseHeader = null;
+        String responseBody = null;
         try {
             CachedBodyRequest cachedRequest = new CachedBodyRequest(request);
             request = cachedRequest;
@@ -99,12 +105,14 @@ public class MockFilter implements Filter {
             if (mockUrl == null) {
                 throw new BizException(404, "找不到路径 {}", projectPath.apiPath);
             }
+            hitUrl = mockUrl.getUrl();
             if (!EnableFlag.isEnabled(mockUrl.getEnabled())) {
                 throw new BizException(403, "接口已停用");
             }
 
             ResponseType responseType = ResponseType.byCode(mockUrl.getResponseType());
             ResponseDto mockResponse = MockResponseStrategyFactory.get(responseType).doMockResponse(mockUrl, request);
+            matchedRule = mockResponse.getName();
             String contentType = response.getContentType();
             if (isBlank(contentType)) {
                 contentType = ContentType.JSON.getValue();
@@ -116,25 +124,52 @@ public class MockFilter implements Filter {
             }
             response.setStatus(mockResponse.getHttpStatus().value());
             ServletUtil.write(response, mockResponse.getContent(), contentType);
-
-            eventPublisher.publishEvent(new MockUseEvent(MockLog.builder()
-                    .id(IdWorker.getId()).createTime(LocalDateTime.now())
-                    .requestUrl(request.getRequestURI())
-                    .requestMethod(request.getMethod())
-                    .requestIp(ServletUtil.getClientIP(request))
-                    .hitUrl(mockUrl.getUrl())
-                    .responseStatus(response.getStatus())
-                    .responseHeader(objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(mockResponse.getCustomHeader()))
-                    .responseBody(objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(mockResponse.getContent()))
-                    .build()));
+            responseHeader = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(mockResponse.getCustomHeader());
+            responseBody = objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(mockResponse.getContent());
         } catch (BizException e) {
+            remark = e.getMessage();
             writeError(response, e.getCode(), e.getMessage());
         } catch (RuntimeException e) {
             if (log.isErrorEnabled()) {
                 log.error("系统错误", e);
             }
-            writeError(response, 500, ExceptionUtil.getRootCauseMessage(e));
+            remark = ExceptionUtil.getRootCauseMessage(e);
+            writeError(response, 500, remark);
+        } finally {
+            recordLog(request, response, started, hitUrl, matchedRule, remark, responseHeader, responseBody);
         }
+    }
+
+    private void recordLog(HttpServletRequest request, HttpServletResponse response, long started,
+                           String hitUrl, String matchedRule, String remark,
+                           String responseHeader, String responseBody) {
+        try {
+            int durationMs = (int) Math.max(0L, (System.nanoTime() - started) / 1_000_000L);
+            eventPublisher.publishEvent(new MockUseEvent(MockLog.builder()
+                    .id(IdWorker.getId()).createTime(LocalDateTime.now())
+                    .requestUrl(requestPath(request))
+                    .requestMethod(request.getMethod())
+                    .requestIp(ServletUtil.getClientIP(request))
+                    .hitUrl(hitUrl)
+                    .matchedRule(matchedRule)
+                    .durationMs(durationMs)
+                    .responseStatus(response.getStatus())
+                    .responseHeader(responseHeader)
+                    .responseBody(responseBody)
+                    .remark(remark)
+                    .build()));
+        } catch (RuntimeException e) {
+            log.warn("写入 Mock 请求日志失败", e);
+        }
+    }
+
+    private String requestPath(HttpServletRequest request) {
+        String path = request.getRequestURI();
+        String query = request.getQueryString();
+        if (query == null || query.isEmpty()) {
+            return path;
+        }
+        return path + "?" + query;
     }
 
     private boolean isMockEntry(String uri) {

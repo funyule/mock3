@@ -46,6 +46,18 @@ public class MockLog extends BasePojo {
     @TableField(value = "hit_url")
     private String hitUrl;
 
+    /**
+     * 实际响应的规则名称。未命中接口或接口停用时为空。
+     */
+    @TableField(value = "matched_rule")
+    private String matchedRule;
+
+    /**
+     * 处理耗时，毫秒
+     */
+    @TableField(value = "duration_ms")
+    private Integer durationMs;
+
     @TableField(value = "response_status")
     private Integer responseStatus;
     /**
