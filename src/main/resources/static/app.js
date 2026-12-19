@@ -144,6 +144,7 @@ function renderApis() {
   const rows = state.apis.map((item) => {
     return "<tr>" +
       "<td><button class=\"btn\" data-open=\"" + item.id + "\">" + escapeHtml(item.name) + "</button></td>" +
+      "<td>" + escapeHtml(item.httpMethod || "—") + "</td>" +
       "<td><code>" + escapeHtml(item.url) + "</code></td>" +
       "<td>" + escapeHtml(item.description || "") + "</td>" +
       "<td>" + enabledPill(item.enabled) + "</td>" +
@@ -156,8 +157,8 @@ function renderApis() {
   }).join("");
 
   view.innerHTML = '<div class="crumb"><button id="back-projects">返回项目</button></div>' +
-    '<div class="card"><table><thead><tr><th>接口</th><th>路径</th><th>描述</th><th>状态</th><th>操作</th></tr></thead><tbody>' +
-    (rows || '<tr><td colspan="5" class="muted">这个项目还没有接口。</td></tr>') +
+    '<div class="card"><table><thead><tr><th>接口</th><th>方法</th><th>路径</th><th>描述</th><th>状态</th><th>操作</th></tr></thead><tbody>' +
+    (rows || '<tr><td colspan="6" class="muted">这个项目还没有接口。</td></tr>') +
     "</tbody></table></div>" +
     (isAdmin() ? '<div class="card stack" id="member-panel" style="padding:16px;margin-top:16px"><h3 style="margin:0">项目成员</h3><p class="hint">管理员可以添加、移除成员，并设置查看或编辑权限。</p><div id="member-list" class="hint">加载中...</div><div class="member-row"><input id="member-username" placeholder="用户名"/><select id="member-permission"><option value="view">查看</option><option value="edit">编辑</option></select><button class="btn" id="add-member" type="button">添加成员</button><span></span></div></div>' : "");
 

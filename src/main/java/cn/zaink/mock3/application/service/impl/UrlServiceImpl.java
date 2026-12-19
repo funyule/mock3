@@ -29,7 +29,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import static org.apache.commons.lang3.StringUtils.isNotBlank;
@@ -96,9 +100,30 @@ public class UrlServiceImpl implements UrlService {
                 .url(r.getUrl()).description(r.getDescription())
                 .responseType(r.getResponseType())
                 .enabled(r.getEnabled())
+                .httpMethod(methodsOf(r.getId()))
                 .createBy(r.getCreateBy()).createTime(r.getCreateTime())
                 .module(moduleDto)
                 .build();
+    }
+
+    private String methodsOf(Long urlId) {
+        List<MockResponse> responses = mockResponseService.list(Wrappers.<MockResponse>lambdaQuery()
+                .eq(MockResponse::getUrlId, urlId)
+                .orderByAsc(MockResponse::getId));
+        Set<String> methods = new LinkedHashSet<String>();
+        for (MockResponse response : responses) {
+            if (response.getHttpMethod() != null && !response.getHttpMethod().trim().isEmpty()) {
+                methods.add(response.getHttpMethod().trim().toUpperCase());
+            }
+        }
+        List<String> ordered = new ArrayList<String>();
+        for (String method : Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE")) {
+            if (methods.remove(method)) {
+                ordered.add(method);
+            }
+        }
+        ordered.addAll(methods);
+        return ordered.isEmpty() ? null : String.join(", ", ordered);
     }
 
     @Transactional(rollbackFor = Throwable.class)

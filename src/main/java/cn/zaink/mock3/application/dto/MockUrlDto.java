@@ -70,4 +70,7 @@ public class MockUrlDto extends BasePojo {
     @ApiModelProperty("是否启用，1 启用 0 停用")
     private Integer enabled;
 
+    @ApiModelProperty("接口规则上的请求方法，多个方法用逗号分隔")
+    private String httpMethod;
+
 }
