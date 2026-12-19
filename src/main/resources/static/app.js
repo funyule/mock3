@@ -263,7 +263,10 @@ function renderApiDetail() {
         '<div class="field"><label>Header 值</label><input id="call-header-value"/></div>' +
         '<div class="field"><label>请求体</label><textarea id="call-body"></textarea></div>' +
         '<button class="btn primary" id="call-mock">发送请求</button>' +
-        '<div id="try-result" class="try-box">尚未调用</div>' +
+        '<div id="try-status" class="hint">尚未调用</div>' +
+        '<div id="try-rule" class="hint">命中规则：—</div>' +
+        '<div class="field"><label>响应头</label><pre id="try-headers" class="try-box compact">尚未调用</pre></div>' +
+        '<div class="field"><label>响应体</label><pre id="try-result" class="try-box">尚未调用</pre></div>' +
       "</div>" +
     "</div>";
 
@@ -377,9 +380,18 @@ function bindJsonEditor() {
 }
 
 let previewTimer = null;
+let previewSeq = 0;
 function schedulePreview() {
   clearTimeout(previewTimer);
   previewTimer = setTimeout(() => previewResponse(true), 400);
+}
+
+function showEditorMessage(message, ok) {
+  const status = document.getElementById("editor-status");
+  const box = document.getElementById("preview-result");
+  if (status) status.textContent = message;
+  if (box && !ok) box.textContent = message;
+  showBanner(message, ok);
 }
 
 function formatBody() {
@@ -416,11 +428,11 @@ function localRuleError() {
 }
 
 async function validateRule() {
-  const status = document.getElementById("editor-status");
+  clearTimeout(previewTimer);
+  const seq = ++previewSeq;
   const local = localRuleError();
   if (local) {
-    status.textContent = local;
-    showBanner(local, false);
+    showEditorMessage(local, false);
     return false;
   }
   try {
@@ -428,20 +440,35 @@ async function validateRule() {
       method: "POST",
       body: JSON.stringify({ content: document.getElementById("api-body").value })
     });
-    status.textContent = "规则校验通过。";
-    showBanner("规则校验通过", true);
+    if (seq !== previewSeq) return false;
+    showEditorMessage("规则校验通过", true);
+    const status = document.getElementById("editor-status");
+    if (status) status.textContent = "规则校验通过。";
+    await previewResponse(true);
     return true;
   } catch (e) {
-    status.textContent = e.message;
-    showBanner(e.message, false);
+    if (seq !== previewSeq) return false;
+    showEditorMessage(editorBodyMessage(e.message), false);
     return false;
   }
+}
+
+function editorBodyMessage(message) {
+  const text = String(message || "");
+  if (text.indexOf("自定义 JavaScript") >= 0 && text.indexOf("必须是 JSON") < 0) {
+    return "不支持自定义 JavaScript，请使用 Mock.js 模板";
+  }
+  if (text.indexOf("必须是 JSON") >= 0 || text.indexOf("Mock.js") >= 0) {
+    return "响应体必须是 JSON 或 Mock.js JSON 模板";
+  }
+  return text;
 }
 
 async function previewResponse(silent) {
   const box = document.getElementById("preview-result");
   const status = document.getElementById("editor-status");
   if (!box) return;
+  const seq = ++previewSeq;
   const local = localRuleError();
   if (local) {
     box.textContent = local;
@@ -455,6 +482,7 @@ async function previewResponse(silent) {
       method: "POST",
       body: JSON.stringify({ content: document.getElementById("api-body").value })
     });
+    if (seq !== previewSeq || !document.getElementById("preview-result")) return;
     const generated = result && result.content ? result.content : "";
     try {
       box.textContent = JSON.stringify(JSON.parse(generated), null, 2);
@@ -463,9 +491,11 @@ async function previewResponse(silent) {
     }
     if (status) status.textContent = "预览已更新。静态 JSON 保持原样，Mock.js 模板会生成一组结果。";
   } catch (e) {
-    box.textContent = e.message;
-    if (status) status.textContent = e.message;
-    if (!silent) showBanner(e.message, false);
+    if (seq !== previewSeq || !document.getElementById("preview-result")) return;
+    const message = editorBodyMessage(e.message);
+    box.textContent = message;
+    if (status) status.textContent = message;
+    if (!silent) showBanner(message, false);
   }
 }
 
@@ -565,6 +595,24 @@ async function deleteRule() {
   }
 }
 
+function decodeMatchedRule(value) {
+  if (!value) return "";
+  try { return decodeURIComponent(value); } catch (e) { return value; }
+}
+
+function formatResponseHeaders(headers) {
+  const lines = [];
+  headers.forEach((value, name) => {
+    const shown = name.toLowerCase() === "x-mock-matched-rule" ? decodeMatchedRule(value) : value;
+    lines.push(name + ": " + shown);
+  });
+  return lines.join("\n") || "无响应头";
+}
+
+function formatResponseBody(text) {
+  try { return JSON.stringify(JSON.parse(text), null, 2); } catch (e) { return text; }
+}
+
 async function callMock() {
   const method = document.getElementById("api-method").value;
   let path = document.getElementById("api-path").value || state.api.url;
@@ -575,6 +623,12 @@ async function callMock() {
   const query = document.getElementById("call-query").value.trim();
   if (query) url += (url.indexOf("?") >= 0 ? "&" : "?") + query.replace(/^\?/, "");
   const result = document.getElementById("try-result");
+  const statusBox = document.getElementById("try-status");
+  const ruleBox = document.getElementById("try-rule");
+  const headerBox = document.getElementById("try-headers");
+  statusBox.textContent = "请求中...";
+  ruleBox.textContent = "命中规则：—";
+  headerBox.textContent = "请求中...";
   result.textContent = "请求中...";
   const headers = {};
   const headerName = document.getElementById("call-header-name").value.trim();
@@ -588,8 +642,13 @@ async function callMock() {
   try {
     const response = await fetch(url, options);
     const text = await response.text();
-    result.textContent = "HTTP " + response.status + "\n" + text;
+    const matched = decodeMatchedRule(response.headers.get("X-Mock-Matched-Rule"));
+    statusBox.textContent = "状态码 " + response.status;
+    ruleBox.textContent = "命中规则：" + (matched || "—");
+    headerBox.textContent = formatResponseHeaders(response.headers);
+    result.textContent = formatResponseBody(text);
   } catch (e) {
+    statusBox.textContent = e.message;
     result.textContent = e.message;
   }
 }
@@ -860,18 +919,11 @@ async function sendDebugRequest() {
   try {
     const response = await fetch(url, options);
     const text = await response.text();
-    const headerLines = [];
-    response.headers.forEach((value, name) => headerLines.push(name + ": " + value));
-    let matched = response.headers.get("X-Mock-Matched-Rule");
-    if (matched) {
-      try { matched = decodeURIComponent(matched); } catch (e) { /* keep raw */ }
-    }
-    let formatted = text;
-    try { formatted = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { formatted = text; }
+    const matched = decodeMatchedRule(response.headers.get("X-Mock-Matched-Rule"));
     document.getElementById("debug-status").textContent = "状态码 " + response.status;
     document.getElementById("debug-rule").textContent = "命中规则：" + (matched || "—");
-    document.getElementById("debug-headers").textContent = headerLines.join("\n") || "无响应头";
-    document.getElementById("debug-body-result").textContent = formatted;
+    document.getElementById("debug-headers").textContent = formatResponseHeaders(response.headers);
+    document.getElementById("debug-body-result").textContent = formatResponseBody(text);
   } catch (e) {
     document.getElementById("debug-status").textContent = e.message;
   }
