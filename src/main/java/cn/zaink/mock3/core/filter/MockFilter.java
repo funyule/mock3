@@ -81,7 +81,11 @@ public class MockFilter implements Filter {
         response.setCharacterEncoding("UTF-8");
 
         try {
+            CachedBodyRequest cachedRequest = new CachedBodyRequest(request);
+            request = cachedRequest;
             ProjectPath projectPath = splitProjectPath(requestUri);
+            cachedRequest.setAttribute(cn.zaink.mock3.core.match.RequestMatcher.BODY_ATTRIBUTE, cachedRequest.bodyText());
+            cachedRequest.setAttribute(cn.zaink.mock3.core.match.RequestMatcher.API_PATH_ATTRIBUTE, projectPath.apiPath);
             MockModule module = mockModuleService.getOne(Wrappers.<MockModule>lambdaQuery()
                     .eq(MockModule::getUrlPrefix, projectPath.prefix), false);
             if (module == null) {

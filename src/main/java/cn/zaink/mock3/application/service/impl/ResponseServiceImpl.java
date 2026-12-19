@@ -2,11 +2,14 @@ package cn.zaink.mock3.application.service.impl;
 
 import cn.hutool.core.lang.Assert;
 import cn.zaink.mock3.application.dto.HttpHeadersDto;
+import cn.zaink.mock3.application.dto.MatchConditionDto;
 import cn.zaink.mock3.application.dto.ResponseDto;
 import cn.zaink.mock3.application.dto.ResponseQry;
 import cn.zaink.mock3.application.event.UrlResponseEvent;
 import cn.zaink.mock3.application.service.ResponseService;
 import cn.zaink.mock3.core.exception.BizException;
+import cn.zaink.mock3.core.match.RequestMatcher;
+import cn.zaink.mock3.core.mockjs.MockJsRenderer;
 import cn.zaink.mock3.infrastructure.domain.MockResponse;
 import cn.zaink.mock3.infrastructure.domain.MockResponseHeader;
 import cn.zaink.mock3.infrastructure.service.MockResponseHeaderService;
@@ -16,6 +19,8 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpMethod;
@@ -24,6 +29,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -39,13 +45,19 @@ public class ResponseServiceImpl implements ResponseService {
     private final MockResponseService mockResponseService;
     private final MockResponseHeaderService mockResponseHeaderService;
     private final ApplicationEventPublisher eventPublisher;
-    private final cn.zaink.mock3.core.mockjs.MockJsRenderer mockJsRenderer;
+    private final MockJsRenderer mockJsRenderer;
+    private final RequestMatcher requestMatcher;
+    private final ObjectMapper objectMapper;
 
-    public ResponseServiceImpl(MockResponseService mockResponseService, MockResponseHeaderService mockResponseHeaderService, ApplicationEventPublisher eventPublisher, cn.zaink.mock3.core.mockjs.MockJsRenderer mockJsRenderer) {
+    public ResponseServiceImpl(MockResponseService mockResponseService, MockResponseHeaderService mockResponseHeaderService,
+                               ApplicationEventPublisher eventPublisher, MockJsRenderer mockJsRenderer,
+                               RequestMatcher requestMatcher, ObjectMapper objectMapper) {
         this.mockResponseService = mockResponseService;
         this.mockResponseHeaderService = mockResponseHeaderService;
         this.eventPublisher = eventPublisher;
         this.mockJsRenderer = mockJsRenderer;
+        this.requestMatcher = requestMatcher;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -55,6 +67,7 @@ public class ResponseServiceImpl implements ResponseService {
                 .eq(null != req.getEnable(), MockResponse::getEnable, req.getEnable())
                 .eq(null != req.getHttpMethod(), MockResponse::getHttpMethod, req.getHttpMethod())
                 .eq(null != req.getHttpStatus(), MockResponse::getHttpStatus, null != req.getHttpStatus() ? req.getHttpStatus().value() : null)
+                .orderByDesc(MockResponse::getPriority)
                 .orderByDesc(MockResponse::getCreateTime);
         Page<MockResponse> page = new Page<>(req.getCurrent(), req.getSize());
         return mockResponseService.page(page, queryWrapper)
@@ -77,10 +90,11 @@ public class ResponseServiceImpl implements ResponseService {
                 .httpStatus(HttpStatus.valueOf(r.getHttpStatus()))
                 .customHeader(customHeaders)
                 .content(r.getContent())
+                .priority(r.getPriority() == null ? 0 : r.getPriority())
+                .fallback(r.getFallback() == null ? 0 : r.getFallback())
+                .matchRules(readRules(r.getMatchRules()))
                 .build();
     }
-
-    ;
 
     @Override
     public ResponseDto detail(Long id) {
@@ -95,6 +109,9 @@ public class ResponseServiceImpl implements ResponseService {
         if (isNotBlank(req.getContent())) {
             mockJsRenderer.validate(req.getContent());
         }
+        if (req.getMatchRules() != null) {
+            requestMatcher.validate(req.getMatchRules());
+        }
         boolean updated = mockResponseService.update(Wrappers.<MockResponse>lambdaUpdate()
                 .set(null != req.getEnable(), MockResponse::getEnable, req.getEnable())
                 .set(isNotBlank(req.getDescription()), MockResponse::getDescription, req.getDescription())
@@ -102,6 +119,9 @@ public class ResponseServiceImpl implements ResponseService {
                 .set(isNotBlank(req.getContent()), MockResponse::getContent, req.getContent())
                 .set(null != req.getHttpMethod(), MockResponse::getHttpMethod, null != req.getHttpMethod() ? req.getHttpMethod().name() : null)
                 .set(null != req.getHttpStatus(), MockResponse::getHttpStatus, null != req.getHttpStatus() ? req.getHttpStatus().value() : null)
+                .set(null != req.getPriority(), MockResponse::getPriority, req.getPriority())
+                .set(null != req.getFallback(), MockResponse::getFallback, req.getFallback())
+                .set(null != req.getMatchRules(), MockResponse::getMatchRules, writeRules(req.getMatchRules()))
                 .eq(MockResponse::getId, req.getId()));
         if (updated) {
             MockResponse mockResponse = mockResponseService.getById(req.getId());
@@ -125,13 +145,17 @@ public class ResponseServiceImpl implements ResponseService {
     @Override
     public Long create(ResponseDto req) {
         mockJsRenderer.validate(req.getContent());
+        requestMatcher.validate(req.getMatchRules());
         MockResponse mockResponse = MockResponse.builder()
                 .id(IdWorker.getId()).name(req.getName())
                 .content(req.getContent())
                 .description(req.getDescription())
-                .enable(req.getEnable())
+                .enable(req.getEnable() == null ? 1 : req.getEnable())
                 .httpStatus(req.getHttpStatus().value())
                 .httpMethod(req.getHttpMethod().name())
+                .priority(req.getPriority() == null ? 0 : req.getPriority())
+                .fallback(req.getFallback() == null ? 0 : req.getFallback())
+                .matchRules(writeRules(req.getMatchRules()))
                 .remark(req.getRemark())
                 .urlId(req.getUrlId())
                 .createTime(LocalDateTime.now())
@@ -142,4 +166,26 @@ public class ResponseServiceImpl implements ResponseService {
         return responseId;
     }
 
+    private String writeRules(List<MatchConditionDto> rules) {
+        if (rules == null || rules.isEmpty()) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(rules);
+        } catch (Exception e) {
+            throw new BizException(400, "匹配条件无法保存");
+        }
+    }
+
+    private List<MatchConditionDto> readRules(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        try {
+            return objectMapper.readValue(raw, new TypeReference<List<MatchConditionDto>>() { });
+        } catch (Exception e) {
+            log.warn("Ignore invalid match_rules: {}", raw);
+            return Collections.emptyList();
+        }
+    }
 }

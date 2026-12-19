@@ -144,7 +144,7 @@ public class UrlServiceImpl implements UrlService {
             String regexStr = url
                     .replaceFirst("/", "\\\\/")
                     .replaceAll("\\.", "\\\\.")
-                    .replaceAll("\\/\\{([^{}]+)\\}", "\\\\\\/(\\\\w+)");
+                    .replaceAll("\\/\\{([^{}]+)\\}", "\\\\\\/([^/]+)");
             MockUrlLogic urlLogic = MockUrlLogic.builder()
                     .id(IdWorker.getId())
                     .subUrl(regexStr)
@@ -257,6 +257,9 @@ public class UrlServiceImpl implements UrlService {
                     .enable(response.getEnable())
                     .description(response.getDescription())
                     .httpMethod(response.getHttpMethod())
+                    .priority(response.getPriority() == null ? 0 : response.getPriority())
+                    .fallback(response.getFallback() == null ? 0 : response.getFallback())
+                    .matchRules(response.getMatchRules())
                     .remark(response.getRemark())
                     .createTime(LocalDateTime.now())
                     .build();

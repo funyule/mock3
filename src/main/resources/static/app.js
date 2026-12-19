@@ -3,7 +3,8 @@ const state = {
   project: null,
   apis: [],
   api: null,
-  responses: []
+  responses: [],
+  selectedRuleId: null
 };
 
 const view = document.getElementById("view");
@@ -136,13 +137,60 @@ function renderApis() {
 
 async function openApi(id) {
   state.api = await api("/system/urls/" + id);
-  const page = await api("/system/response?current=1&size=50&urlId=" + encodeURIComponent(id));
+  const page = await api("/system/response?current=1&size=200&urlId=" + encodeURIComponent(id));
   state.responses = (page && page.records) || [];
+  if (!state.responses.some((item) => String(item.id) === String(state.selectedRuleId))) {
+    state.selectedRuleId = state.responses[0] ? state.responses[0].id : null;
+  }
   renderApiDetail();
 }
 
 function currentResponse() {
-  return state.responses.find((item) => Number(item.enable) === 1) || state.responses[0] || null;
+  return state.responses.find((item) => String(item.id) === String(state.selectedRuleId)) || state.responses[0] || null;
+}
+
+function conditionRows(rules) {
+  const list = rules && rules.length ? rules : [];
+  if (!list.length) {
+    return '<p class="hint" id="no-conditions">没有条件时，这条规则匹配该方法和路径的全部请求。兜底规则只在其他规则都未命中时使用。</p>';
+  }
+  return list.map((rule, index) => conditionRow(rule, index)).join("");
+}
+
+function conditionRow(rule, index) {
+  const location = rule.location || "query";
+  const operator = rule.operator || "exact";
+  return '<div class="condition-row" data-condition="' + index + '">' +
+    '<select class="cond-location">' +
+      option("query", "Query", location) + option("header", "Header", location) +
+      option("body", "Body", location) + option("path", "路径参数", location) +
+    "</select>" +
+    '<input class="cond-name" placeholder="名称，Body 可留空" value="' + escapeAttr(rule.name || "") + '"/>' +
+    '<select class="cond-operator">' +
+      option("exact", "精确", operator) + option("fuzzy", "模糊", operator) + option("regex", "正则", operator) +
+    "</select>" +
+    '<input class="cond-value" placeholder="期望值" value="' + escapeAttr(rule.value || "") + '"/>' +
+    '<button type="button" class="btn" data-remove-condition="' + index + '">删除</button>' +
+  "</div>";
+}
+
+function option(value, label, selected) {
+  return '<option value="' + value + '"' + (value === selected ? " selected" : "") + ">" + label + "</option>";
+}
+
+function readConditions() {
+  return Array.prototype.map.call(view.querySelectorAll(".condition-row"), (row) => ({
+    location: row.querySelector(".cond-location").value,
+    name: row.querySelector(".cond-name").value,
+    operator: row.querySelector(".cond-operator").value,
+    value: row.querySelector(".cond-value").value
+  }));
+}
+
+function pathParamNames(path) {
+  const names = [];
+  String(path || "").replace(/\{([^{}]+)\}/g, (_, name) => { names.push(name); return _; });
+  return names;
 }
 
 function renderApiDetail() {
@@ -153,34 +201,61 @@ function renderApiDetail() {
   const status = response ? response.httpStatus : 200;
   const content = response ? (response.content || "") : "{\n  \"ok\": true\n}";
   const url = mockUrl(project, item.url);
+  const rules = state.responses.map((rule) => {
+    const selected = String(rule.id) === String(response && response.id);
+    const flags = (Number(rule.fallback) === 1 ? "兜底 " : "") + "优先级 " + (rule.priority == null ? 0 : rule.priority);
+    return '<button class="rule-item' + (selected ? " active" : "") + '" data-rule="' + rule.id + '">' +
+      escapeHtml(rule.name || rule.httpMethod) +
+      '<span>' + escapeHtml(rule.httpMethod + " · " + flags + (Number(rule.enable) === 1 ? " · 启用" : " · 停用")) + "</span></button>";
+  }).join("");
 
   document.getElementById("page-title").textContent = item.name;
   document.getElementById("page-desc").textContent = url;
-  primaryAction.textContent = "保存响应";
+  primaryAction.textContent = "保存规则";
   primaryAction.onclick = saveResponse;
+
+  const paramFields = pathParamNames(item.url).map((name) =>
+    '<div class="field"><label>路径参数 ' + escapeHtml(name) + '</label><input class="call-path" data-path-name="' + escapeAttr(name) + '"/></div>'
+  ).join("");
 
   view.innerHTML = '<div class="crumb"><button id="back-apis">返回接口列表</button></div>' +
     '<div class="panel">' +
       '<div class="card stack" style="padding:16px">' +
-        '<div class="field"><label>名称</label><input id="api-name" value="' + escapeAttr(item.name) + '"/></div>' +
+        '<div class="field"><label>接口名称</label><input id="api-name" value="' + escapeAttr(item.name) + '"/></div>' +
         '<div class="field"><label>描述</label><input id="api-desc" value="' + escapeAttr(item.description || "") + '"/></div>' +
         '<div class="field"><label>路径</label><input id="api-path" value="' + escapeAttr(item.url) + '"/></div>' +
+        '<div class="row-actions"><button class="btn" id="save-api">保存接口</button></div>' +
+        '<div class="rule-list">' + (rules || '<p class="hint">还没有规则。</p>') + "</div>" +
+        '<div class="row-actions">' +
+          '<button class="btn" id="add-rule">新增规则</button>' +
+          '<button class="btn danger" id="delete-rule">删除当前规则</button>' +
+        "</div>" +
+        '<div class="field"><label>规则名称</label><input id="rule-name" value="' + escapeAttr(response ? (response.name || "") : "") + '"/></div>' +
         '<div class="field"><label>方法</label><select id="api-method">' +
           ["GET", "POST", "PUT", "DELETE", "PATCH"].map((m) => '<option' + (m === method ? " selected" : "") + ">" + m + "</option>").join("") +
         "</select></div>" +
         '<div class="field"><label>状态码</label><input id="api-status" type="number" value="' + escapeAttr(status) + '"/></div>' +
+        '<div class="field"><label>优先级（数值越大越先匹配）</label><input id="rule-priority" type="number" value="' + escapeAttr(response && response.priority != null ? response.priority : 0) + '"/></div>' +
+        '<label class="check"><input id="rule-fallback" type="checkbox"' + (response && Number(response.fallback) === 1 ? " checked" : "") + "/> 作为兜底响应</label>" +
+        '<label class="check"><input id="rule-enable" type="checkbox"' + (!response || Number(response.enable) === 1 ? " checked" : "") + "/> 启用这条规则</label>" +
+        '<div class="field"><label>匹配条件</label><div id="condition-list">' + conditionRows(response ? response.matchRules : []) + "</div>" +
+          '<button class="btn" id="add-condition" type="button">添加条件</button></div>' +
         '<div class="field"><label>响应体（静态 JSON 或 Mock.js 模板）</label><textarea id="api-body">' + escapeHtml(content) + "</textarea></div>" +
         '<div class="row-actions">' +
-          '<button class="btn" id="save-api">保存接口</button>' +
+          '<button class="btn primary" id="save-rule">保存规则</button>' +
           '<button class="btn" id="preview-response">预览模板</button>' +
-          '<button class="btn" id="enable-response">启用当前响应</button>' +
         "</div>" +
         '<div id="preview-result" class="try-box">尚未预览</div>' +
-        '<p class="hint">支持 @name、@email、@id、@datetime、数组和嵌套对象。自定义 JavaScript 会被拒绝。保存后下一次 Mock 请求立即生效。</p>' +
+        '<p class="hint">同一方法和路径可以有多条规则。先按优先级匹配条件，全部未命中时返回兜底响应。支持精确、模糊和正则。自定义 JavaScript 会被拒绝。保存后下一次 Mock 请求立即生效。</p>' +
       "</div>" +
       '<div class="card stack" style="padding:16px">' +
         "<h3 style=\"margin:0\">调用 Mock</h3>" +
         '<p class="hint">' + escapeHtml(method + " " + url) + "</p>" +
+        paramFields +
+        '<div class="field"><label>Query，例如 type=vip</label><input id="call-query"/></div>' +
+        '<div class="field"><label>Header 名</label><input id="call-header-name" placeholder="X-Role"/></div>' +
+        '<div class="field"><label>Header 值</label><input id="call-header-value"/></div>' +
+        '<div class="field"><label>请求体</label><textarea id="call-body"></textarea></div>' +
         '<button class="btn primary" id="call-mock">发送请求</button>' +
         '<div id="try-result" class="try-box">尚未调用</div>' +
       "</div>" +
@@ -188,9 +263,31 @@ function renderApiDetail() {
 
   document.getElementById("back-apis").onclick = () => openProject(project.id);
   document.getElementById("save-api").onclick = saveApiMeta;
+  document.getElementById("save-rule").onclick = saveResponse;
   document.getElementById("preview-response").onclick = previewResponse;
-  document.getElementById("enable-response").onclick = enableCurrentResponse;
   document.getElementById("call-mock").onclick = callMock;
+  document.getElementById("add-rule").onclick = addRule;
+  document.getElementById("delete-rule").onclick = deleteRule;
+  document.getElementById("add-condition").onclick = () => {
+    const list = document.getElementById("condition-list");
+    const empty = document.getElementById("no-conditions");
+    if (empty) empty.remove();
+    list.insertAdjacentHTML("beforeend", conditionRow({}, list.querySelectorAll(".condition-row").length));
+    bindConditionRemovers();
+  };
+  view.querySelectorAll("[data-rule]").forEach((btn) => btn.onclick = () => {
+    state.selectedRuleId = btn.dataset.rule;
+    renderApiDetail();
+  });
+  bindConditionRemovers();
+}
+
+function bindConditionRemovers() {
+  view.querySelectorAll("[data-remove-condition]").forEach((btn) => btn.onclick = () => {
+    const kept = readConditions().filter((_, index) => String(index) !== String(btn.dataset.removeCondition));
+    document.getElementById("condition-list").innerHTML = conditionRows(kept);
+    bindConditionRemovers();
+  });
 }
 
 async function previewResponse() {
@@ -233,52 +330,72 @@ async function saveApiMeta() {
   }
 }
 
-async function saveResponse() {
+function rulePayload() {
   const method = document.getElementById("api-method").value;
-  const payload = {
+  return {
     urlId: state.api.id,
-    name: state.api.name + " " + method,
+    name: document.getElementById("rule-name").value || (state.api.name + " " + method),
     httpMethod: method,
     httpStatus: Number(document.getElementById("api-status").value || 200),
     content: document.getElementById("api-body").value,
-    enable: 1,
+    enable: document.getElementById("rule-enable").checked ? 1 : 0,
+    priority: Number(document.getElementById("rule-priority").value || 0),
+    fallback: document.getElementById("rule-fallback").checked ? 1 : 0,
+    matchRules: readConditions(),
     description: document.getElementById("api-desc").value
   };
+}
+
+async function saveResponse() {
+  const payload = rulePayload();
+  const existing = currentResponse();
   try {
-    const existing = state.responses.find((item) => item.httpMethod === method);
-    if (existing) {
+    if (existing && String(existing.id) !== "draft") {
       payload.id = existing.id;
       await api("/system/response/" + existing.id, { method: "PUT", body: JSON.stringify(payload) });
+      state.selectedRuleId = existing.id;
     } else {
-      await api("/system/response", { method: "POST", body: JSON.stringify(payload) });
+      state.selectedRuleId = String(await api("/system/response", { method: "POST", body: JSON.stringify(payload) }));
     }
-    showBanner("响应已保存并启用", true);
+    showBanner("规则已保存，下一次 Mock 请求立即生效", true);
     await openApi(state.api.id);
   } catch (e) {
     showBanner(e.message, false);
   }
 }
 
-async function enableCurrentResponse() {
+function addRule() {
+  const method = document.getElementById("api-method") ? document.getElementById("api-method").value : "GET";
+  state.responses = state.responses.filter((item) => String(item.id) !== "draft");
+  state.responses.unshift({
+    id: "draft",
+    name: state.api.name + " 规则",
+    httpMethod: method,
+    httpStatus: 200,
+    content: "{\n  \"ok\": true\n}",
+    enable: 1,
+    priority: 10,
+    fallback: 0,
+    matchRules: []
+  });
+  state.selectedRuleId = "draft";
+  showBanner("已新增规则草稿。设置匹配条件后点保存规则，保存前不会影响 Mock 结果。", true);
+  renderApiDetail();
+}
+
+async function deleteRule() {
   const response = currentResponse();
-  if (!response) {
-    showBanner("请先保存一份响应", false);
+  if (!response) return;
+  if (!confirm("删除当前规则？")) return;
+  if (String(response.id) === "draft") {
+    state.responses = state.responses.filter((item) => String(item.id) !== "draft");
+    state.selectedRuleId = state.responses[0] ? state.responses[0].id : null;
+    renderApiDetail();
     return;
   }
   try {
-    await api("/system/response/" + response.id, {
-      method: "PUT",
-      body: JSON.stringify({
-        id: response.id,
-        urlId: state.api.id,
-        name: response.name,
-        httpMethod: document.getElementById("api-method").value,
-        httpStatus: Number(document.getElementById("api-status").value || 200),
-        content: document.getElementById("api-body").value,
-        enable: 1
-      })
-    });
-    showBanner("响应已启用", true);
+    await api("/system/response/" + response.id, { method: "DELETE" });
+    state.selectedRuleId = null;
     await openApi(state.api.id);
   } catch (e) {
     showBanner(e.message, false);
@@ -287,11 +404,26 @@ async function enableCurrentResponse() {
 
 async function callMock() {
   const method = document.getElementById("api-method").value;
-  const url = mockUrl(state.project, document.getElementById("api-path").value || state.api.url);
+  let path = document.getElementById("api-path").value || state.api.url;
+  view.querySelectorAll(".call-path").forEach((input) => {
+    path = path.replace("{" + input.dataset.pathName + "}", encodeURIComponent(input.value || ""));
+  });
+  let url = mockUrl(state.project, path);
+  const query = document.getElementById("call-query").value.trim();
+  if (query) url += (url.indexOf("?") >= 0 ? "&" : "?") + query.replace(/^\?/, "");
   const result = document.getElementById("try-result");
   result.textContent = "请求中...";
+  const headers = {};
+  const headerName = document.getElementById("call-header-name").value.trim();
+  if (headerName) headers[headerName] = document.getElementById("call-header-value").value;
+  const body = document.getElementById("call-body").value;
+  const options = { method: method, headers: headers };
+  if (body && method !== "GET" && method !== "DELETE") {
+    headers["Content-Type"] = "application/json";
+    options.body = body;
+  }
   try {
-    const response = await fetch(url, { method: method });
+    const response = await fetch(url, options);
     const text = await response.text();
     result.textContent = "HTTP " + response.status + "\n" + text;
   } catch (e) {
@@ -370,7 +502,10 @@ function openApiDialog(item) {
             httpMethod: data.httpMethod,
             httpStatus: 200,
             content: data.content,
-            enable: 1
+            enable: 1,
+            priority: 0,
+            fallback: 0,
+            matchRules: []
           })
         });
       }
