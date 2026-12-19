@@ -1,34 +1,48 @@
 package cn.zaink.mock3.conf.interceptor;
 
-import cn.hutool.extra.servlet.ServletUtil;
-import cn.hutool.http.Header;
-import lombok.NonNull;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.servlet.handler.HandlerInterceptorAdapter;
+import cn.zaink.mock3.application.auth.AuthContext;
+import cn.zaink.mock3.application.auth.AuthService;
+import cn.zaink.mock3.infrastructure.domain.MockUser;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.web.servlet.HandlerInterceptor;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
-import java.nio.charset.Charset;
-
-import static org.apache.commons.lang3.StringUtils.isBlank;
+import java.nio.charset.StandardCharsets;
 
 /**
- * 登陆用户拦截器
- *
- * @author yaoxiangping
- **/
-@Slf4j
-public class AuthorizeInterceptor extends HandlerInterceptorAdapter {
+ * Requires a login token for management APIs. Mock call URLs are not intercepted.
+ */
+@Component
+public class AuthorizeInterceptor implements HandlerInterceptor {
 
-    @Override
-    public boolean preHandle(@NonNull HttpServletRequest request, @NonNull HttpServletResponse response, @NonNull Object handler) throws Exception {
-        String token = ServletUtil.getHeader(request, Header.AUTHORIZATION.getValue(), Charset.defaultCharset());
-        if (isBlank(token)) {
-            response.setStatus(HttpStatus.FORBIDDEN.value());
-            return false;
-        }
-        return super.preHandle(request, response, handler);
+    private final AuthService authService;
+
+    public AuthorizeInterceptor(AuthService authService) {
+        this.authService = authService;
     }
 
+    @Override
+    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
+        if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
+            return true;
+        }
+        String token = request.getHeader("Authorization");
+        MockUser user = authService.userByToken(token);
+        if (user == null) {
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            response.getWriter().write("{\"code\":401,\"data\":null,\"msg\":\"请先登录\",\"success\":false}");
+            return false;
+        }
+        AuthContext.set(user);
+        return true;
+    }
+
+    @Override
+    public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
+        AuthContext.clear();
+    }
 }

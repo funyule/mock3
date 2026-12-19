@@ -35,4 +35,10 @@ public class ModuleDto extends BasePojo {
 
     @ApiModelProperty("描述")
     private String description;
+
+    @ApiModelProperty("当前用户在该项目上的权限，view 或 edit")
+    private String permission;
+
+    @ApiModelProperty("当前用户是否可以修改该项目")
+    private Boolean canEdit;
 }

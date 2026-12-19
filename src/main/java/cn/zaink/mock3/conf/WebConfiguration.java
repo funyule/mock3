@@ -1,5 +1,6 @@
 package cn.zaink.mock3.conf;
 
+import cn.zaink.mock3.conf.interceptor.AuthorizeInterceptor;
 import cn.zaink.mock3.conf.interceptor.CostTimeHandlerInterceptor;
 import cn.zaink.mock3.core.filter.MockFilter;
 import lombok.extern.slf4j.Slf4j;
@@ -21,6 +22,12 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class WebConfiguration implements WebMvcConfigurer {
 
+    private final AuthorizeInterceptor authorizeInterceptor;
+
+    public WebConfiguration(AuthorizeInterceptor authorizeInterceptor) {
+        this.authorizeInterceptor = authorizeInterceptor;
+    }
+
     @Override
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping("/**")
@@ -31,6 +38,8 @@ public class WebConfiguration implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(authorizeInterceptor)
+                .addPathPatterns("/system/**", "/user/**", "/role/**", "/auth/logout");
         registry.addInterceptor(new CostTimeHandlerInterceptor());
     }
 

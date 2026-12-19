@@ -1,34 +1,35 @@
 package cn.zaink.mock3.application.controller.api;
 
-import cn.hutool.core.lang.Assert;
-import cn.hutool.core.util.IdUtil;
+import cn.zaink.mock3.application.auth.AuthService;
 import cn.zaink.mock3.core.pojo.Result;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.io.IOException;
-import java.net.URL;
+import javax.servlet.http.HttpServletRequest;
 
 /**
- * @author zaink
- **/
-@Slf4j
+ * Login endpoint reused from the existing /auth/login stub.
+ */
 @RestController
 @RequestMapping("/auth")
-public class AuthController extends FakeController {
+public class AuthController {
 
-    @PostMapping("/login")
-    public Result<UserInfo> login(@RequestBody UserInfo login) throws IOException {
-        Assert.equals("admin", login.getUsername(), "用户名错误");
-        Assert.equals("54221f4718e290a5f0979819d3db9579", login.getPassword(), "密码错误");
-        URL url = readSource("userInfo.json");
-        UserInfo userInfo = objectMapper.readValue(url, UserInfo.class);
-        userInfo.setToken(IdUtil.fastSimpleUUID());
-        return Result.ok(userInfo);
+    private final AuthService authService;
+
+    public AuthController(AuthService authService) {
+        this.authService = authService;
     }
 
+    @PostMapping("/login")
+    public Result<UserInfo> login(@RequestBody UserInfo login) {
+        return Result.ok(authService.login(login == null ? null : login.getUsername(), login == null ? null : login.getPassword()));
+    }
 
+    @PostMapping("/logout")
+    public Result<Boolean> logout(HttpServletRequest request) {
+        authService.logout(request.getHeader("Authorization"));
+        return Result.ok(true);
+    }
 }

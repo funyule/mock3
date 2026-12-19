@@ -1,5 +1,7 @@
 package cn.zaink.mock3.application.controller.api;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -13,6 +15,7 @@ import lombok.experimental.SuperBuilder;
 @SuperBuilder
 @Data
 public class UserInfo {
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long id;
     private String name;
     private String username;

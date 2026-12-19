@@ -26,6 +26,12 @@ button, input, select, textarea { font: inherit; }
 
 .main { padding: 28px 32px 48px; }
 .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px; }
+.top-actions { display: flex; align-items: center; gap: 8px; }
+.login-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.login-card { width: min(420px, 100%); padding: 28px; }
+.login-card h1 { margin-bottom: 8px; }
+.login-error { color: var(--danger); margin: 0 0 12px; }
+.member-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px auto auto; gap: 6px; margin-bottom: 6px; align-items: center; }
 h1 { margin: 0 0 6px; font-size: 24px; }
 .muted { color: var(--muted); margin: 0; }
 .hidden { display: none !important; }

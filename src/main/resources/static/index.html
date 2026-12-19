@@ -7,7 +7,17 @@
   <link rel="stylesheet" href="/app.css"/>
 </head>
 <body>
-  <div class="shell">
+  <div id="login-page" class="login-page hidden">
+    <form id="login-form" class="card login-card">
+      <h1>登录 Mock 平台</h1>
+      <p class="muted">登录后才能管理项目和接口。Mock 调用地址不需要登录。</p>
+      <div class="field"><label>用户名</label><input id="login-username" autocomplete="username"/></div>
+      <div class="field"><label>密码</label><input id="login-password" type="password" autocomplete="current-password"/></div>
+      <p id="login-error" class="login-error hidden"></p>
+      <button class="btn primary" type="submit">登录</button>
+    </form>
+  </div>
+  <div class="shell hidden" id="app-shell">
     <aside class="sidebar">
       <div class="brand">Mock 平台</div>
       <p class="brand-sub">内部 Mock 服务</p>
@@ -21,7 +31,11 @@
           <h1 id="page-title">项目</h1>
           <p id="page-desc" class="muted">创建项目后，用项目前缀访问 Mock 地址。</p>
         </div>
-        <button id="primary-action" class="btn primary">新建项目</button>
+        <div class="top-actions">
+          <span id="current-user" class="muted"></span>
+          <button id="logout-action" class="btn" type="button">退出</button>
+          <button id="primary-action" class="btn primary">新建项目</button>
+        </div>
       </header>
       <section id="banner" class="banner hidden"></section>
       <section id="view"></section>

@@ -4,7 +4,9 @@ const state = {
   apis: [],
   api: null,
   responses: [],
-  selectedRuleId: null
+  selectedRuleId: null,
+  user: null,
+  token: localStorage.getItem("mockToken") || ""
 };
 
 const view = document.getElementById("view");
@@ -21,13 +23,44 @@ function showBanner(message, ok) {
   banner.classList.toggle("ok", !!ok);
 }
 
+function canEditProject(project) {
+  return !!(project && (project.canEdit === true || project.permission === "edit" || (state.user && state.user.roleId === "admin")));
+}
+
+function isAdmin() {
+  return !!(state.user && state.user.roleId === "admin");
+}
+
+function showLogin(message) {
+  state.user = null;
+  state.token = "";
+  localStorage.removeItem("mockToken");
+  document.getElementById("app-shell").classList.add("hidden");
+  document.getElementById("login-page").classList.remove("hidden");
+  const error = document.getElementById("login-error");
+  error.textContent = message || "";
+  error.classList.toggle("hidden", !message);
+}
+
+function showApp() {
+  document.getElementById("login-page").classList.add("hidden");
+  document.getElementById("app-shell").classList.remove("hidden");
+  const user = state.user || {};
+  const role = user.roleId === "admin" ? "管理员" : "普通用户";
+  document.getElementById("current-user").textContent = (user.username || "") + " · " + role;
+}
+
 async function api(path, options) {
-  const response = await fetch(path, Object.assign({
-    headers: { "Content-Type": "application/json" }
-  }, options || {}));
+  const headers = Object.assign({ "Content-Type": "application/json" }, (options && options.headers) || {});
+  if (state.token) headers.Authorization = state.token;
+  const response = await fetch(path, Object.assign({}, options || {}, { headers: headers }));
   const text = await response.text();
   let body = null;
   try { body = text ? JSON.parse(text) : null; } catch (e) { body = { msg: text }; }
+  if (path !== "/auth/login" && (response.status === 401 || (body && body.code === 401))) {
+    showLogin("请先登录");
+    throw new Error("请先登录");
+  }
   if (!response.ok || (body && body.success === false) || (body && body.code && body.code !== 0)) {
     const message = (body && (body.msg || body.message)) || ("请求失败 " + response.status);
     throw new Error(message);
@@ -58,6 +91,7 @@ function renderProjects() {
   document.getElementById("page-title").textContent = "项目";
   document.getElementById("page-desc").textContent = "每个项目有独立的 URL 前缀。相同路径可以出现在不同项目中。";
   primaryAction.textContent = "新建项目";
+  primaryAction.classList.toggle("hidden", !isAdmin());
   primaryAction.onclick = () => openProjectDialog();
 
   if (!state.projects.length) {
@@ -73,9 +107,9 @@ function renderProjects() {
       "<td>" + escapeHtml(project.description || "") + "</td>" +
       "<td>" + enabledPill(project.enabled) + "</td>" +
       "<td class=\"row-actions\">" +
-        "<button class=\"btn\" data-edit=\"" + id + "\">编辑</button>" +
+        (canEditProject(project) ? "<button class=\"btn\" data-edit=\"" + id + "\">编辑</button>" +
         "<button class=\"btn\" data-toggle=\"" + id + "\">" + (Number(project.enabled) === 1 ? "停用" : "启用") + "</button>" +
-        "<button class=\"btn danger\" data-del=\"" + id + "\">删除</button>" +
+        "<button class=\"btn danger\" data-del=\"" + id + "\">删除</button>" : "<span class=\"muted\">只读</span>") +
       "</td></tr>";
   }).join("");
 
@@ -103,6 +137,7 @@ function renderApis() {
   document.getElementById("page-title").textContent = project.name;
   document.getElementById("page-desc").textContent = "Mock 入口 /mock/" + project.urlPrefix + " 。停用项目或接口后，该地址不再返回已保存的响应。";
   primaryAction.textContent = "新建接口";
+  primaryAction.classList.toggle("hidden", !canEditProject(project));
   primaryAction.onclick = () => openApiDialog();
 
   const rows = state.apis.map((item) => {
@@ -112,19 +147,21 @@ function renderApis() {
       "<td>" + escapeHtml(item.description || "") + "</td>" +
       "<td>" + enabledPill(item.enabled) + "</td>" +
       "<td class=\"row-actions\">" +
-        "<button class=\"btn\" data-edit=\"" + item.id + "\">编辑</button>" +
+        (canEditProject(project) ? "<button class=\"btn\" data-edit=\"" + item.id + "\">编辑</button>" +
         "<button class=\"btn\" data-copy=\"" + item.id + "\">复制</button>" +
         "<button class=\"btn\" data-toggle=\"" + item.id + "\">" + (Number(item.enabled) === 1 ? "停用" : "启用") + "</button>" +
-        "<button class=\"btn danger\" data-del=\"" + item.id + "\">删除</button>" +
+        "<button class=\"btn danger\" data-del=\"" + item.id + "\">删除</button>" : "<span class=\"muted\">只读</span>") +
       "</td></tr>";
   }).join("");
 
   view.innerHTML = '<div class="crumb"><button id="back-projects">返回项目</button></div>' +
     '<div class="card"><table><thead><tr><th>接口</th><th>路径</th><th>描述</th><th>状态</th><th>操作</th></tr></thead><tbody>' +
     (rows || '<tr><td colspan="5" class="muted">这个项目还没有接口。</td></tr>') +
-    "</tbody></table></div>";
+    "</tbody></table></div>" +
+    (isAdmin() ? '<div class="card stack" id="member-panel" style="padding:16px;margin-top:16px"><h3 style="margin:0">项目成员</h3><p class="hint">管理员可以添加、移除成员，并设置查看或编辑权限。</p><div id="member-list" class="hint">加载中...</div><div class="member-row"><input id="member-username" placeholder="用户名"/><select id="member-permission"><option value="view">查看</option><option value="edit">编辑</option></select><button class="btn" id="add-member" type="button">添加成员</button><span></span></div></div>' : "");
 
   document.getElementById("back-projects").onclick = loadProjects;
+  if (isAdmin()) loadMembers().catch((e) => showBanner(e.message, false));
   view.querySelectorAll("[data-open]").forEach((btn) => btn.onclick = () => openApi(btn.dataset.open));
   view.querySelectorAll("[data-edit]").forEach((btn) => btn.onclick = () => {
     const item = state.apis.find((apiItem) => String(apiItem.id) === String(btn.dataset.edit));
@@ -211,7 +248,8 @@ function renderApiDetail() {
 
   document.getElementById("page-title").textContent = item.name;
   document.getElementById("page-desc").textContent = url;
-  primaryAction.textContent = "保存规则";
+  primaryAction.textContent = canEditProject(project) ? "保存规则" : "只读";
+  primaryAction.classList.toggle("hidden", !canEditProject(project));
   primaryAction.onclick = saveResponse;
 
   const paramFields = pathParamNames(item.url).map((name) =>
@@ -224,12 +262,12 @@ function renderApiDetail() {
         '<div class="field"><label>接口名称</label><input id="api-name" value="' + escapeAttr(item.name) + '"/></div>' +
         '<div class="field"><label>描述</label><input id="api-desc" value="' + escapeAttr(item.description || "") + '"/></div>' +
         '<div class="field"><label>路径</label><input id="api-path" value="' + escapeAttr(item.url) + '"/></div>' +
-        '<div class="row-actions"><button class="btn" id="save-api">保存接口</button></div>' +
+        (canEditProject(project) ? '<div class="row-actions"><button class="btn" id="save-api">保存接口</button></div>' : '<p class="hint">当前是查看权限，可以打开项目和接口，但不能保存修改。</p>') +
         '<div class="rule-list">' + (rules || '<p class="hint">还没有规则。</p>') + "</div>" +
-        '<div class="row-actions">' +
+        (canEditProject(project) ? '<div class="row-actions">' +
           '<button class="btn" id="add-rule">新增规则</button>' +
           '<button class="btn danger" id="delete-rule">删除当前规则</button>' +
-        "</div>" +
+        "</div>" : "") +
         '<div class="field"><label>规则名称</label><input id="rule-name" value="' + escapeAttr(response ? (response.name || "") : "") + '"/></div>' +
         '<div class="field"><label>方法</label><select id="api-method">' +
           ["GET", "POST", "PUT", "DELETE", "PATCH"].map((m) => '<option' + (m === method ? " selected" : "") + ">" + m + "</option>").join("") +
@@ -247,7 +285,7 @@ function renderApiDetail() {
         '<div class="row-actions">' +
           '<button class="btn" id="format-body" type="button">格式化</button>' +
           '<button class="btn" id="validate-rule" type="button">校验规则</button>' +
-          '<button class="btn primary" id="save-rule">保存规则</button>' +
+          (canEditProject(project) ? '<button class="btn primary" id="save-rule">保存规则</button>' : "") +
           '<button class="btn" id="preview-response">预览</button>' +
         "</div>" +
         '<div id="editor-status" class="hint">编辑后会自动预览。</div>' +
@@ -271,8 +309,8 @@ function renderApiDetail() {
     "</div>";
 
   document.getElementById("back-apis").onclick = () => openProject(project.id);
-  document.getElementById("save-api").onclick = saveApiMeta;
-  document.getElementById("save-rule").onclick = saveResponse;
+  if (document.getElementById("save-api")) document.getElementById("save-api").onclick = saveApiMeta;
+  if (document.getElementById("save-rule")) document.getElementById("save-rule").onclick = saveResponse;
   document.getElementById("preview-response").onclick = previewResponse;
   document.getElementById("format-body").onclick = formatBody;
   document.getElementById("validate-rule").onclick = validateRule;
@@ -284,8 +322,8 @@ function renderApiDetail() {
   bindResponseHeaderRemovers();
   schedulePreview();
   document.getElementById("call-mock").onclick = callMock;
-  document.getElementById("add-rule").onclick = addRule;
-  document.getElementById("delete-rule").onclick = deleteRule;
+  if (document.getElementById("add-rule")) document.getElementById("add-rule").onclick = addRule;
+  if (document.getElementById("delete-rule")) document.getElementById("delete-rule").onclick = deleteRule;
   document.getElementById("add-condition").onclick = () => {
     const list = document.getElementById("condition-list");
     const empty = document.getElementById("no-conditions");
@@ -298,6 +336,16 @@ function renderApiDetail() {
     renderApiDetail();
   });
   bindConditionRemovers();
+  if (!canEditProject(project)) lockRuleEditor();
+}
+
+function lockRuleEditor() {
+  view.querySelectorAll("input, select, textarea, button").forEach((el) => {
+    if (el.id === "back-apis" || el.id === "call-mock" || el.id === "preview-response" || el.id === "format-body" || el.id === "validate-rule") return;
+    if (el.closest(".card") && el.closest(".card").querySelector("#call-mock")) return;
+    if (el.dataset.rule) return;
+    el.disabled = true;
+  });
 }
 
 function bindConditionRemovers() {
@@ -538,6 +586,10 @@ function rulePayload() {
 }
 
 async function saveResponse() {
+  if (!canEditProject(state.project)) {
+    showBanner("当前权限只能查看，不能修改", false);
+    return;
+  }
   const ok = await validateRule();
   if (!ok) return;
   const payload = rulePayload();
@@ -820,6 +872,7 @@ async function loadLogs() {
   document.getElementById("page-title").textContent = "请求记录";
   document.getElementById("page-desc").textContent = "最近进入 Mock 处理的请求，包括未命中和已停用的接口。";
   primaryAction.textContent = "刷新";
+  primaryAction.classList.remove("hidden");
   primaryAction.onclick = () => loadLogs().catch((e) => showBanner(e.message, false));
   const page = await api("/system/url/log?current=1&size=50");
   const records = (page && page.records) || [];
@@ -864,6 +917,7 @@ function renderDebugger() {
   document.getElementById("page-title").textContent = "HTTP 调试";
   document.getElementById("page-desc").textContent = "向 Mock 地址发送请求，查看状态码、响应头、响应体和命中规则。";
   primaryAction.textContent = "发送";
+  primaryAction.classList.remove("hidden");
   primaryAction.onclick = sendDebugRequest;
   view.innerHTML = '<div class="panel">' +
     '<div class="card stack" style="padding:16px">' +
@@ -929,5 +983,102 @@ async function sendDebugRequest() {
   }
 }
 
+async function loadMembers() {
+  const list = document.getElementById("member-list");
+  if (!list || !state.project) return;
+  const members = await api("/system/modules/" + state.project.id + "/members");
+  if (!members.length) {
+    list.innerHTML = '<p class="hint">还没有普通成员。管理员本身可以管理全部项目。</p>';
+  } else {
+    list.innerHTML = members.map((member) => {
+      return '<div class="member-row">' +
+        "<span>" + escapeHtml(member.username || "") + " · " + escapeHtml(member.displayName || "") + "</span>" +
+        '<select data-member-permission="' + escapeAttr(member.userId) + '">' +
+          '<option value="view"' + (member.permission === "view" ? " selected" : "") + ">查看</option>" +
+          '<option value="edit"' + (member.permission === "edit" ? " selected" : "") + ">编辑</option>" +
+        "</select>" +
+        '<button class="btn" type="button" data-save-member="' + escapeAttr(member.userId) + '">保存权限</button>' +
+        '<button class="btn danger" type="button" data-remove-member="' + escapeAttr(member.userId) + '">移除</button>' +
+      "</div>";
+    }).join("");
+  }
+  document.getElementById("add-member").onclick = async () => {
+    try {
+      await api("/system/modules/" + state.project.id + "/members", {
+        method: "POST",
+        body: JSON.stringify({
+          username: document.getElementById("member-username").value,
+          permission: document.getElementById("member-permission").value
+        })
+      });
+      showBanner("成员已保存", true);
+      await loadMembers();
+    } catch (e) {
+      showBanner(e.message, false);
+    }
+  };
+  list.querySelectorAll("[data-save-member]").forEach((btn) => btn.onclick = async () => {
+    const userId = btn.dataset.saveMember;
+    const permission = list.querySelector('[data-member-permission="' + userId + '"]').value;
+    try {
+      await api("/system/modules/" + state.project.id + "/members/" + userId, {
+        method: "PUT",
+        body: JSON.stringify({ permission: permission })
+      });
+      showBanner("成员权限已更新", true);
+      await loadMembers();
+    } catch (e) {
+      showBanner(e.message, false);
+    }
+  });
+  list.querySelectorAll("[data-remove-member]").forEach((btn) => btn.onclick = async () => {
+    try {
+      await api("/system/modules/" + state.project.id + "/members/" + btn.dataset.removeMember, { method: "DELETE" });
+      showBanner("成员已移除", true);
+      await loadMembers();
+    } catch (e) {
+      showBanner(e.message, false);
+    }
+  });
+}
+
+async function boot() {
+  document.getElementById("login-form").onsubmit = async (event) => {
+    event.preventDefault();
+    try {
+      const user = await api("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({
+          username: document.getElementById("login-username").value,
+          password: document.getElementById("login-password").value
+        })
+      });
+      state.token = user.token;
+      state.user = user;
+      localStorage.setItem("mockToken", state.token);
+      document.getElementById("login-password").value = "";
+      showApp();
+      await loadProjects();
+    } catch (e) {
+      showLogin(e.message);
+    }
+  };
+  document.getElementById("logout-action").onclick = async () => {
+    try { await api("/auth/logout", { method: "POST" }); } catch (e) { /* already logged out */ }
+    showLogin("");
+  };
+  if (!state.token) {
+    showLogin("");
+    return;
+  }
+  try {
+    state.user = await api("/user/info");
+    showApp();
+    await loadProjects();
+  } catch (e) {
+    showLogin("");
+  }
+}
+
 document.getElementById("dialog-cancel").onclick = () => dialog.close();
-loadProjects().catch((e) => showBanner(e.message, false));
+boot();

@@ -101,3 +101,24 @@ CREATE TABLE IF NOT EXISTS mock_log (
     PRIMARY KEY (id),
     KEY idx_mock_log_time (create_time)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS mock_user (
+    id            BIGINT       NOT NULL,
+    username      VARCHAR(64)  NOT NULL,
+    password_hash VARCHAR(128) NOT NULL,
+    display_name  VARCHAR(128)          DEFAULT NULL,
+    role          VARCHAR(16)  NOT NULL,
+    enabled       INT          NOT NULL DEFAULT 1,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_mock_user_username (username)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS mock_project_member (
+    id         BIGINT      NOT NULL,
+    module_id  BIGINT      NOT NULL,
+    user_id    BIGINT      NOT NULL,
+    permission VARCHAR(16) NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_mock_project_member (module_id, user_id),
+    KEY idx_mock_project_member_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

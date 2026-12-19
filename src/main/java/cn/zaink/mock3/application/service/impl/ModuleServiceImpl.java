@@ -2,6 +2,7 @@ package cn.zaink.mock3.application.service.impl;
 
 import cn.hutool.core.lang.Assert;
 import cn.hutool.core.util.StrUtil;
+import cn.zaink.mock3.application.auth.ProjectAccess;
 import cn.zaink.mock3.application.consts.EnableFlag;
 import cn.zaink.mock3.application.dto.ModuleDto;
 import cn.zaink.mock3.application.dto.ModuleQry;
@@ -41,19 +42,22 @@ public class ModuleServiceImpl implements ModuleService {
     private final MockModuleService mockModuleService;
     private final MockUrlService mockUrlService;
     private final MockResponseService mockResponseService;
+    private final ProjectAccess projectAccess;
 
     private final ApplicationEventPublisher eventPublisher;
 
-    public ModuleServiceImpl(MockModuleService mockModuleService, MockUrlService mockUrlService, MockResponseService mockResponseService, ApplicationEventPublisher eventPublisher) {
+    public ModuleServiceImpl(MockModuleService mockModuleService, MockUrlService mockUrlService, MockResponseService mockResponseService, ProjectAccess projectAccess, ApplicationEventPublisher eventPublisher) {
         this.mockModuleService = mockModuleService;
         this.mockUrlService = mockUrlService;
         this.mockResponseService = mockResponseService;
+        this.projectAccess = projectAccess;
         this.eventPublisher = eventPublisher;
     }
 
     @Transactional(rollbackFor = Throwable.class)
     @Override
     public Boolean delete(Long id) {
+        projectAccess.requireEdit(id);
         MockModule mockModule = mockModuleService.getById(id);
         boolean removeById = mockModuleService.removeById(id);
         if (removeById) {
@@ -65,6 +69,7 @@ public class ModuleServiceImpl implements ModuleService {
     @Transactional(rollbackFor = Throwable.class)
     @Override
     public Long create(ModuleDto req) {
+        projectAccess.requireAdmin();
         if (isBlank(req.getName())) {
             throw new BizException(400, "项目名称不能为空");
         }
@@ -94,6 +99,7 @@ public class ModuleServiceImpl implements ModuleService {
     @Transactional(rollbackFor = Throwable.class)
     @Override
     public Boolean update(Long id, ModuleDto module) {
+        projectAccess.requireEdit(id);
         MockModule existing = mockModuleService.getById(id);
         if (existing == null) {
             throw new BizException(404, "项目不存在");
@@ -120,17 +126,23 @@ public class ModuleServiceImpl implements ModuleService {
 
     @Override
     public ModuleDto detail(Long id) {
+        projectAccess.requireView(id);
         return toDto(mockModuleService.getById(id));
     }
 
     @Override
     public IPage<ModuleDto> lists(ModuleQry qry) {
+        java.util.List<Long> visible = projectAccess.visibleModuleIds();
         Page<MockModule> page = new Page<>(qry.getCurrent(), qry.getSize());
+        if (visible != null && visible.isEmpty()) {
+            return page.convert(this::toDto);
+        }
         return mockModuleService.page(page, Wrappers.<MockModule>lambdaQuery()
                         .eq(null != qry.getId(), MockModule::getId, qry.getId())
                         .like(isNotBlank(qry.getName()), MockModule::getName, qry.getName())
                         .like(isNotBlank(qry.getServiceName()), MockModule::getServiceName, qry.getServiceName())
-                        .eq(null != qry.getPublishService(), MockModule::getPublishService, qry.getPublishService()))
+                        .eq(null != qry.getPublishService(), MockModule::getPublishService, qry.getPublishService())
+                        .in(visible != null, MockModule::getId, visible))
                 .convert(this::toDto);
     }
 
@@ -146,6 +158,8 @@ public class ModuleServiceImpl implements ModuleService {
                 .urlPrefix(r.getUrlPrefix())
                 .enabled(r.getEnabled())
                 .description(r.getDescription())
+                .permission(projectAccess.permissionOf(r.getId()))
+                .canEdit(projectAccess.canEdit(r.getId()))
                 .build();
     }
 
