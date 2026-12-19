@@ -32,9 +32,11 @@ import java.util.stream.Collectors;
 public class ResponseController {
 
     private final ResponseService responseService;
+    private final cn.zaink.mock3.core.mockjs.MockJsRenderer mockJsRenderer;
 
-    public ResponseController(ResponseService responseService) {
+    public ResponseController(ResponseService responseService, cn.zaink.mock3.core.mockjs.MockJsRenderer mockJsRenderer) {
         this.responseService = responseService;
+        this.mockJsRenderer = mockJsRenderer;
     }
 
     private static String getFieldValue(Field f) {
@@ -50,6 +52,14 @@ public class ResponseController {
     @GetMapping
     public Result<IPage<ResponseDto>> list(@Valid ResponseQry req) {
         return Result.ok(responseService.find(req));
+    }
+
+    @ApiOperation("预览 Mock.js 模板")
+    @PostMapping("/preview")
+    public Result<cn.zaink.mock3.application.dto.MockPreviewDto> preview(@RequestBody cn.zaink.mock3.application.dto.MockPreviewDto req) {
+        cn.zaink.mock3.application.dto.MockPreviewDto result = new cn.zaink.mock3.application.dto.MockPreviewDto();
+        result.setContent(mockJsRenderer.render(req == null ? null : req.getContent()));
+        return Result.ok(result);
     }
 
     @ApiOperation("新增")

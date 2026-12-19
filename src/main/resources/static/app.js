@@ -169,12 +169,14 @@ function renderApiDetail() {
           ["GET", "POST", "PUT", "DELETE", "PATCH"].map((m) => '<option' + (m === method ? " selected" : "") + ">" + m + "</option>").join("") +
         "</select></div>" +
         '<div class="field"><label>状态码</label><input id="api-status" type="number" value="' + escapeAttr(status) + '"/></div>' +
-        '<div class="field"><label>响应体</label><textarea id="api-body">' + escapeHtml(content) + "</textarea></div>" +
+        '<div class="field"><label>响应体（静态 JSON 或 Mock.js 模板）</label><textarea id="api-body">' + escapeHtml(content) + "</textarea></div>" +
         '<div class="row-actions">' +
           '<button class="btn" id="save-api">保存接口</button>' +
+          '<button class="btn" id="preview-response">预览模板</button>' +
           '<button class="btn" id="enable-response">启用当前响应</button>' +
         "</div>" +
-        '<p class="hint">响应按接口和方法保存。启用后，Mock 地址立即使用这份静态响应。</p>' +
+        '<div id="preview-result" class="try-box">尚未预览</div>' +
+        '<p class="hint">支持 @name、@email、@id、@datetime、数组和嵌套对象。自定义 JavaScript 会被拒绝。保存后下一次 Mock 请求立即生效。</p>' +
       "</div>" +
       '<div class="card stack" style="padding:16px">' +
         "<h3 style=\"margin:0\">调用 Mock</h3>" +
@@ -186,8 +188,28 @@ function renderApiDetail() {
 
   document.getElementById("back-apis").onclick = () => openProject(project.id);
   document.getElementById("save-api").onclick = saveApiMeta;
+  document.getElementById("preview-response").onclick = previewResponse;
   document.getElementById("enable-response").onclick = enableCurrentResponse;
   document.getElementById("call-mock").onclick = callMock;
+}
+
+async function previewResponse() {
+  const box = document.getElementById("preview-result");
+  box.textContent = "预览中...";
+  try {
+    const result = await api("/system/response/preview", {
+      method: "POST",
+      body: JSON.stringify({ content: document.getElementById("api-body").value })
+    });
+    const generated = result && result.content ? result.content : "";
+    try {
+      box.textContent = JSON.stringify(JSON.parse(generated), null, 2);
+    } catch (e) {
+      box.textContent = generated;
+    }
+  } catch (e) {
+    box.textContent = e.message;
+  }
 }
 
 async function saveApiMeta() {

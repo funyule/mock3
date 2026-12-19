@@ -39,11 +39,13 @@ public class ResponseServiceImpl implements ResponseService {
     private final MockResponseService mockResponseService;
     private final MockResponseHeaderService mockResponseHeaderService;
     private final ApplicationEventPublisher eventPublisher;
+    private final cn.zaink.mock3.core.mockjs.MockJsRenderer mockJsRenderer;
 
-    public ResponseServiceImpl(MockResponseService mockResponseService, MockResponseHeaderService mockResponseHeaderService, ApplicationEventPublisher eventPublisher) {
+    public ResponseServiceImpl(MockResponseService mockResponseService, MockResponseHeaderService mockResponseHeaderService, ApplicationEventPublisher eventPublisher, cn.zaink.mock3.core.mockjs.MockJsRenderer mockJsRenderer) {
         this.mockResponseService = mockResponseService;
         this.mockResponseHeaderService = mockResponseHeaderService;
         this.eventPublisher = eventPublisher;
+        this.mockJsRenderer = mockJsRenderer;
     }
 
     @Override
@@ -90,6 +92,9 @@ public class ResponseServiceImpl implements ResponseService {
     @Override
     public Boolean update(ResponseDto req) {
         Assert.notNull(req.getId(), () -> new BizException("Id不能为空"));
+        if (isNotBlank(req.getContent())) {
+            mockJsRenderer.validate(req.getContent());
+        }
         boolean updated = mockResponseService.update(Wrappers.<MockResponse>lambdaUpdate()
                 .set(null != req.getEnable(), MockResponse::getEnable, req.getEnable())
                 .set(isNotBlank(req.getDescription()), MockResponse::getDescription, req.getDescription())
@@ -119,6 +124,7 @@ public class ResponseServiceImpl implements ResponseService {
     @Transactional(rollbackFor = Throwable.class)
     @Override
     public Long create(ResponseDto req) {
+        mockJsRenderer.validate(req.getContent());
         MockResponse mockResponse = MockResponse.builder()
                 .id(IdWorker.getId()).name(req.getName())
                 .content(req.getContent())

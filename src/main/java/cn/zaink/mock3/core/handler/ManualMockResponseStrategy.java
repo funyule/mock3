@@ -22,9 +22,11 @@ import javax.servlet.http.HttpServletRequest;
 @Component
 public class ManualMockResponseStrategy implements MockResponseStrategy {
     private final ResponseService responseService;
+    private final cn.zaink.mock3.core.mockjs.MockJsRenderer mockJsRenderer;
 
-    public ManualMockResponseStrategy(ResponseService responseService) {
+    public ManualMockResponseStrategy(ResponseService responseService, cn.zaink.mock3.core.mockjs.MockJsRenderer mockJsRenderer) {
         this.responseService = responseService;
+        this.mockJsRenderer = mockJsRenderer;
     }
 
     @Override
@@ -43,6 +45,7 @@ public class ManualMockResponseStrategy implements MockResponseStrategy {
                 .findAny()
                 .orElse(null);
         Assert.notNull(mockResponse, () -> new BizException(HttpStatus.METHOD_NOT_ALLOWED));
+        mockResponse.setContent(mockJsRenderer.render(mockResponse.getContent()));
         return mockResponse;
     }
 
