@@ -41,8 +41,9 @@ public class MockJsRenderer {
             "(?i)(\\bfunction\\b|=>|\\beval\\s*\\(|\\bJava\\.|\\bPackages\\.|\\bload\\s*\\(|\\bexit\\s*\\(|\\bquit\\s*\\()");
 
     private final ObjectMapper objectMapper;
-    private final ExecutorService executor = Executors.newCachedThreadPool();
-    private final ThreadLocal<ScriptEngine> engines = new ThreadLocal<ScriptEngine>();
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final Object engineLock = new Object();
+    private ScriptEngine sharedEngine;
     private String mockJsSource;
 
     public MockJsRenderer(ObjectMapper objectMapper) {
@@ -58,6 +59,15 @@ public class MockJsRenderer {
     }
 
     public String render(String content) {
+        return render(content, true);
+    }
+
+    public void validate(String content) {
+        // Check that the template can generate, without advancing the saved increment.
+        render(content, false);
+    }
+
+    private String render(String content, boolean persistIncrement) {
         if (content == null) {
             return null;
         }
@@ -81,11 +91,7 @@ public class MockJsRenderer {
             return content;
         }
         assertSafePlaceholders(root);
-        return evaluate(trimmed);
-    }
-
-    public void validate(String content) {
-        render(content);
+        return evaluate(trimmed, persistIncrement);
     }
 
     private boolean isJson(String content) {
@@ -151,18 +157,32 @@ public class MockJsRenderer {
         }
     }
 
-    private String evaluate(final String templateJson) {
+    private String evaluate(final String templateJson, final boolean persistIncrement) {
         Future<String> future = executor.submit(new Callable<String>() {
             @Override
             public String call() throws Exception {
-                ScriptEngine engine = engines.get();
-                if (engine == null) {
-                    engine = newEngine();
-                    engines.set(engine);
+                synchronized (engineLock) {
+                    if (sharedEngine == null) {
+                        sharedEngine = newEngine();
+                        // Mock.js advances "id|+1" by mutating the parsed template object.
+                        sharedEngine.eval("var __mockTemplates = {};");
+                    }
+                    sharedEngine.put("templateJson", templateJson);
+                    sharedEngine.put("persistIncrement", persistIncrement ? "1" : "0");
+                    Object result = sharedEngine.eval(
+                            "(function(){"
+                                    + "var key = String(templateJson);"
+                                    + "var template;"
+                                    + "if (persistIncrement === '1') {"
+                                    + "  if (!__mockTemplates[key]) { __mockTemplates[key] = JSON.parse(key); }"
+                                    + "  template = __mockTemplates[key];"
+                                    + "} else {"
+                                    + "  template = JSON.parse(key);"
+                                    + "}"
+                                    + "return JSON.stringify(Mock.mock(template));"
+                                    + "})()");
+                    return result == null ? "null" : String.valueOf(result);
                 }
-                engine.put("templateJson", templateJson);
-                Object result = engine.eval("JSON.stringify(Mock.mock(JSON.parse(templateJson)))");
-                return result == null ? "null" : String.valueOf(result);
             }
         });
         try {
